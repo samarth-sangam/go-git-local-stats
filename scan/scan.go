@@ -3,6 +3,7 @@ package scan
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,12 +15,11 @@ var (
 		"vendor":       true,
 	}
 
-	FileCannotBeCreated       = newFileErr("File cannot be created")
-	FileCannotBeAccessed      = newFileErr("File cannot be accessed")
-	FileCannotBeRead          = newFileErr("File cannot be read")
-	FileCannotBeWritten       = newFileErr("File cannot be written")
-	SomeFilesCannotBeAccessed = newFileErr("Some files cannot be accessed")
-	DirCannotBeAccessed       = newFileErr("Directory cannot be accessed")
+	FileCannotBeCreated  = newFileErr("File cannot be created")
+	FileCannotBeAccessed = newFileErr("File cannot be accessed")
+	FileCannotBeRead     = newFileErr("File cannot be read")
+	FileCannotBeWritten  = newFileErr("File cannot be written")
+	DirCannotBeAccessed  = newFileErr("Directory cannot be accessed")
 )
 
 const (
@@ -66,17 +66,15 @@ func (err *FileError) Is(target error) bool {
 }
 
 func OpenFile(filePath string) (*os.File, error) {
-	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_RDWR, fileChmod)
+	file, err := os.OpenFile(filePath, os.O_CREATE|os.O_APPEND|os.O_RDWR, fileChmod)
 	if err != nil {
 		if os.IsNotExist(err) {
-			file, err = os.Create(filePath)
-			if err != nil {
-				return nil, &FileError{
-					Kind: FileCannotBeCreated,
-					Path: filePath,
-					Err:  err,
-				}
+			return nil, &FileError{
+				Kind: FileCannotBeCreated,
+				Path: filePath,
+				Err:  err,
 			}
+
 		} else {
 			return nil, &FileError{
 				Kind: FileCannotBeAccessed,
@@ -133,7 +131,7 @@ func ignoreFolder(fileName string) bool {
 	return ok
 }
 
-func GetRepositoriesRecursively(folder string) ([]string, error) {
+func GetRepositoriesRecursively(folder string, out io.Writer) ([]string, error) {
 	folders := make([]string, 0)
 	err := filepath.WalkDir(folder, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -150,7 +148,7 @@ func GetRepositoriesRecursively(folder string) ([]string, error) {
 
 		if d.Name() == gitDir {
 			repoPath := filepath.Dir(path)
-			fmt.Println(repoPath)
+			fmt.Fprintln(out, repoPath)
 			folders = append(folders, repoPath)
 			return filepath.SkipDir
 		}
@@ -211,9 +209,9 @@ func AddRepositoriesToFile(file string, repositories []string) error {
 	return err
 }
 
-func CacheFolder(folderName string) error {
-	fmt.Printf("Found folders:\n\n")
-	repositories, err := GetRepositoriesRecursively(folderName)
+func CacheFolder(folderName string, out io.Writer) error {
+	fmt.Fprintf(out, "Found folders:\n\n")
+	repositories, err := GetRepositoriesRecursively(folderName, out)
 	if err != nil {
 		return err
 	}
@@ -225,7 +223,7 @@ func CacheFolder(folderName string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("\n\nSuccessfully added\n\n")
+	fmt.Fprintf(out, "\n\nSuccessfully added\n\n")
 	return nil
 }
 
