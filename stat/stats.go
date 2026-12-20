@@ -1,10 +1,13 @@
 package stat
 
 import (
+	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/samarth-sangam/go-git-local-stats/scan"
 )
@@ -43,20 +46,26 @@ func countDaysSinceDate(date time.Time) int {
 	return days
 }
 
-func PopulateAndGetCommit(email string, file scan.File, commits map[int]int) map[int]int {
-	repo, err := git.PlainOpen(file.Name)
+func PopulateAndGetCommit(email string, file string, commits map[int]int) error {
+	repo, err := git.PlainOpen(file)
 	if err != nil {
-		panic(err)
+		return err
 	}
 
 	ref, err := repo.Head()
 	if err != nil {
-		return commits
+		if errors.Is(err, plumbing.ErrReferenceNotFound) {
+			slog.Warn("Repo is empty " + file)
+			return nil
+		}
+		return err
 	}
 
-	iterator, err := repo.Log(&git.LogOptions{From: ref.Hash()})
+	since := getBeginningOfDay(time.Now()).AddDate(0, 0, -(daysInLastSixMonths + 7))
+	iterator, err := repo.Log(&git.LogOptions{From: ref.Hash(),
+		Since: &since})
 	if err != nil {
-		panic(err)
+		return err
 	}
 	defer iterator.Close()
 
@@ -76,15 +85,17 @@ func PopulateAndGetCommit(email string, file scan.File, commits map[int]int) map
 	})
 
 	if err != nil {
-		panic(err)
+		return err
 	}
 
-	return commits
+	return nil
 }
 
-func getCommitsFromRepositoriesBy(email string) map[int]int {
-	file := scan.GetDefaultFile()
-	repos := file.ParseFile()
+func getCommitsFromRepositoriesBy(email string) (map[int]int, error) {
+	repos, err := scan.GetConfiguredRepos()
+	if err != nil {
+		return nil, err
+	}
 	daysInMap := daysInLastSixMonths
 
 	commits := make(map[int]int, daysInMap+1)
@@ -93,10 +104,13 @@ func getCommitsFromRepositoriesBy(email string) map[int]int {
 	}
 
 	for _, path := range repos {
-		commits = PopulateAndGetCommit(email, path, commits)
+		err = PopulateAndGetCommit(email, path, commits)
+		if err != nil {
+			slog.Warn("Could not access repo " + path)
+		}
 	}
 
-	return commits
+	return commits, nil
 }
 
 func buildCols(commits map[int]int) map[int]column {
@@ -208,7 +222,12 @@ func printCommitStats(commits map[int]int) {
 	printCells(cols)
 }
 
-func Stats(email string) {
-	commits := getCommitsFromRepositoriesBy(email)
+func Stats(email string) error {
+	commits, err := getCommitsFromRepositoriesBy(email)
+	if err != nil {
+		return err
+	}
+
 	printCommitStats(commits)
+	return nil
 }
