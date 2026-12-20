@@ -5,8 +5,23 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+)
+
+var (
+	DefaultIgnoreFiles = map[string]bool{
+		"node_modules": true,
+		"vendor":       true,
+	}
+)
+
+const (
+	fileChmod             = 0600
+	newline               = "\n"
+	gitDir                = ".git"
+	defaultConfigFileName = ".go-git-local-stats"
 )
 
 type File struct {
@@ -22,7 +37,7 @@ func (f *File) TrimSuffix(suffix string) {
 }
 
 func (f *File) OpenFile() *os.File {
-	file, err := os.OpenFile(f.Name, os.O_APPEND|os.O_RDWR, 0755)
+	file, err := os.OpenFile(f.Name, os.O_APPEND|os.O_RDWR, fileChmod)
 	if err != nil {
 		if os.IsNotExist(err) {
 			file, err = os.Create(f.Name)
@@ -63,53 +78,46 @@ func (f *File) UpdateReposToFile(repos []File) {
 		contents = append(contents, repo.Name)
 	}
 
-	if err := os.WriteFile(f.Name, []byte(strings.Join(contents, "\n")), 0755); err != nil {
+	if err := os.WriteFile(f.Name, []byte(strings.Join(contents, newline)), fileChmod); err != nil {
 		panic(err)
 	}
 }
 
 func ignoreFolder(fileName string) bool {
-	return fileName == "vendor" || fileName == "node_modules"
-}
-
-func findFoldersWithGit(folders []File, searchFolder File) []File {
-	searchFolder.TrimSuffix("/")
-
-	f, err := os.Open(searchFolder.Name)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	files, err := f.ReadDir(-1)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	path := NewFile(searchFolder.Name)
-
-	for _, file := range files {
-		if file.IsDir() {
-			path.Name = searchFolder.Name + "/" + file.Name()
-			if file.Name() == ".git" {
-				path.TrimSuffix("/.git")
-				fmt.Println(path)
-				folders = append(folders, path)
-				continue
-			}
-
-			if ignoreFolder(file.Name()) {
-				continue
-			}
-
-			folders = findFoldersWithGit(folders, path)
-		}
-	}
-
-	return folders
+	_, ok := DefaultIgnoreFiles[fileName]
+	return ok
 }
 
 func GetRepositoriesRecursively(folder File) []File {
-	return findFoldersWithGit(make([]File, 0), folder)
+	folders := make([]File, 0)
+	err := filepath.WalkDir(folder.Name, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if !d.IsDir() {
+			return nil
+		}
+
+		if d.Name() == gitDir {
+			repoPath := filepath.Dir(path)
+			fmt.Println(repoPath)
+			folders = append(folders, NewFile(repoPath))
+			return filepath.SkipDir
+		}
+
+		if ignoreFolder(d.Name()) {
+			return filepath.SkipDir
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	return folders
 }
 
 func GetDefaultFile() File {
@@ -118,7 +126,7 @@ func GetDefaultFile() File {
 		log.Fatal(err)
 	}
 
-	defaultFilePath := home + "/.go-git-local-stats"
+	defaultFilePath := filepath.Join(home, defaultConfigFileName)
 
 	return NewFile(defaultFilePath)
 }

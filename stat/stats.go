@@ -2,7 +2,6 @@ package stat
 
 import (
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/go-git/go-git/v6"
@@ -11,35 +10,16 @@ import (
 )
 
 const (
-	outOfRange           = 99999
-	daysInLastSixMonths  = 183
-	weeksInLastSixMonths = 26
+	outOfRange                     = 99999
+	daysInLastSixMonths            = 183
+	weeksInLastSixMonths           = 26
+	numberOfDaysInAWeekZeroIndexed = 6
 )
 
-type column []int
+type column [7]int
 
 func calcOffset() int {
-	var offset int
-	weekday := time.Now().Weekday()
-
-	switch weekday {
-	case time.Sunday:
-		offset = 7
-	case time.Monday:
-		offset = 6
-	case time.Tuesday:
-		offset = 5
-	case time.Wednesday:
-		offset = 4
-	case time.Thursday:
-		offset = 3
-	case time.Friday:
-		offset = 2
-	case time.Saturday:
-		offset = 1
-	}
-
-	return offset
+	return numberOfDaysInAWeekZeroIndexed - int(time.Now().Weekday())
 }
 
 func getBeginningOfDay(t time.Time) time.Time {
@@ -51,8 +31,9 @@ func getBeginningOfDay(t time.Time) time.Time {
 func countDaysSinceDate(date time.Time) int {
 	days := 0
 	now := getBeginningOfDay(time.Now())
+	date = getBeginningOfDay(date.In(now.Location()))
 	for date.Before(now) {
-		date = date.Add(time.Hour * 24)
+		date = date.AddDate(0, 0, 1)
 		days++
 		if days > daysInLastSixMonths {
 			return outOfRange
@@ -77,6 +58,7 @@ func PopulateAndGetCommit(email string, file scan.File, commits map[int]int) map
 	if err != nil {
 		panic(err)
 	}
+	defer iterator.Close()
 
 	offset := calcOffset()
 	err = iterator.ForEach(func(c *object.Commit) error {
@@ -117,33 +99,15 @@ func getCommitsFromRepositoriesBy(email string) map[int]int {
 	return commits
 }
 
-func sortMapsIntoSlice(m map[int]int) []int {
-	keys := []int{}
-	for k := range m {
-		keys = append(keys, k)
-	}
-
-	sort.Ints(keys)
-	return keys
-}
-
-func buildCols(keys []int, commits map[int]int) map[int]column {
+func buildCols(commits map[int]int) map[int]column {
 	cols := make(map[int]column)
-	col := column{}
 
-	for _, k := range keys {
+	for k, count := range commits {
 		week := int(k / 7)
-		daysInWeek := k % 7
-
-		if daysInWeek == 0 {
-			col = column{}
-		}
-
-		col = append(col, commits[k])
-
-		if daysInWeek == 6 {
-			cols[week] = col
-		}
+		day := k % 7
+		col := cols[week]
+		col[day] = count
+		cols[week] = col
 	}
 
 	return cols
@@ -152,10 +116,10 @@ func buildCols(keys []int, commits map[int]int) map[int]column {
 func printMonths() {
 	week := getBeginningOfDay(time.Now()).Add(-(daysInLastSixMonths * time.Hour * 24))
 	month := week.Month()
-	fmt.Printf("        ")
+	fmt.Print("     ")
 	for {
 		if week.Month() != month {
-			fmt.Printf("%s ", week.Month().String()[:3])
+			fmt.Printf("%-4s", week.Month().String()[:3])
 			month = week.Month()
 		} else {
 			fmt.Printf("    ")
@@ -173,11 +137,11 @@ func printMonths() {
 func printDayCol(day int) {
 	out := "     "
 	switch day {
-	case 1:
+	case 5:
 		out = " Mon "
 	case 3:
 		out = " Wed "
-	case 5:
+	case 1:
 		out = " Fri "
 	}
 
@@ -217,14 +181,15 @@ func printCell(val int, today bool) {
 
 func printCells(columns map[int]column) {
 	printMonths()
+	offset := calcOffset()
 	for j := 6; j >= 0; j-- {
 		for i := weeksInLastSixMonths + 1; i >= 0; i-- {
 			if i == weeksInLastSixMonths+1 {
 				printDayCol(j)
 			}
 
-			if col, ok := columns[i]; ok && len(col) > j {
-				if i == 0 && j == calcOffset()-i {
+			if col, ok := columns[i]; ok {
+				if i == 0 && j == offset {
 					printCell(col[j], true)
 					continue
 				}
@@ -239,8 +204,7 @@ func printCells(columns map[int]column) {
 }
 
 func printCommitStats(commits map[int]int) {
-	keys := sortMapsIntoSlice(commits)
-	cols := buildCols(keys, commits)
+	cols := buildCols(commits)
 	printCells(cols)
 }
 
