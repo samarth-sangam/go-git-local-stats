@@ -3,12 +3,14 @@ package main
 import (
 	"flag"
 	"fmt"
-	"log"
+	"io"
 	"os"
 	"time"
 
-	"github.com/samarth-sangam/go-git-local-stats/scan"
-	"github.com/samarth-sangam/go-git-local-stats/stat"
+	"github.com/samarth-sangam/go-git-local-stats/internal/cli"
+	"github.com/samarth-sangam/go-git-local-stats/internal/gitconfig"
+	"github.com/samarth-sangam/go-git-local-stats/internal/scan"
+	"github.com/samarth-sangam/go-git-local-stats/internal/stat"
 )
 
 var (
@@ -17,32 +19,48 @@ var (
 	date    = "unknown"
 )
 
-func main() {
-	var folder, email string
-	var showVersion bool
-	flag.StringVar(&folder, "add", "", "add a new folder to scan the git repositories")
-	flag.StringVar(&email, "email", "your@example.com", "the email to scan")
-	flag.BoolVar(&showVersion, "version", false, "print the version and exit")
-	flag.Parse()
-
-	if showVersion {
-		fmt.Printf("go-git-local-stats %s (%s, %s)\n", version, commit, date)
-		return
+func run(args []string, out, errOut io.Writer) int {
+	opts, err := cli.ParseOptions(args, errOut)
+	if err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 1
 	}
 
-	if folder != "" {
-		err := scan.CacheFolder(folder, os.Stdout)
-		if err != nil {
-			log.Fatal(err)
-		}
+	if opts.ShowVersion {
+		fmt.Fprintf(out, "go-git-local-stats %s (%s, %s)\n", version, commit, date)
+		return 0
+	}
 
-		return
+	if opts.Folder != "" {
+		if err := scan.CacheFolder(opts.Folder, out); err != nil {
+			fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
+			return 1
+		}
+		return 0
 	}
 
 	repos, err := scan.GetConfiguredRepos()
 	if err != nil {
-		log.Fatal(err)
+		fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
+		return 1
 	}
 
-	stat.Stats(email, repos, time.Now(), os.Stdout)
+	email := opts.Email
+	if email == "" {
+		email, err = gitconfig.GitEmail()
+		if err != nil {
+			fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
+			return 1
+		}
+	}
+	stat.Stats(email, repos, time.Now(), out)
+	return 0
+}
+
+func main() {
+	if code := run(os.Args[1:], os.Stdout, os.Stderr); code != 0 {
+		os.Exit(code)
+	}
 }

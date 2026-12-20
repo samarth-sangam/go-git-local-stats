@@ -9,7 +9,7 @@ commits by day. Repositories are added once and stored for later use.
 ## Features
 
 - Displays a GitHub-style, terminal-based contribution heatmap
-- Filters commits by author email
+- Filters commits by author email, defaulting to your global Git email
 - Aggregates commits from multiple local repositories
 - Recursively discovers Git repositories
 - Caches repository paths in `~/.go-git-local-stats`
@@ -79,20 +79,29 @@ line. Existing entries are retained, and duplicates are removed.
 
 ## Display commit statistics
 
-Run the tool with the email address used by your Git commits:
+Run the tool with no options to see your own commits:
 
 ```sh
-go run . -email you@example.com
+go run .
 ```
 
-You can find the email configured for Git with:
+This uses the email in your global Git configuration. An email configured for
+a single repository is ignored. To check or set the global email:
 
 ```sh
-git config user.email
+git config --global user.email
+git config --global user.email you@example.com
 ```
 
-The default email is `your@example.com`, so pass `-email` unless that is your
-actual commit author email.
+To report on a different author, pass `-email`:
+
+```sh
+go run . -email someone@example.com
+```
+
+If `-email` is not given, a global email must be configured. Emails set through
+ `[include]` or `[includeIf]` in your Git configuration are not read, so pass
+ `-email` in that case.
 
 ## Heatmap colors
 
