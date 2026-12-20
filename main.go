@@ -7,8 +7,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/samarth-sangam/go-git-local-stats/scan"
-	"github.com/samarth-sangam/go-git-local-stats/stat"
+	"github.com/samarth-sangam/go-git-local-stats/internal/scan"
+	"github.com/samarth-sangam/go-git-local-stats/internal/stat"
 )
 
 var (
