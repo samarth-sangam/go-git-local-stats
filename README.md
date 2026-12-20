@@ -18,10 +18,32 @@ commits by day. Repositories are added once and stored for later use.
 
 ## Requirements
 
-- Go 1.27 or later
 - A terminal that supports ANSI colors
+- Go 1.27 or later, only if you install with `go install` or build from source
 
 ## Installation
+
+### Homebrew (macOS and Linux)
+
+```sh
+brew install samarth-sangam/tap/go-git-local-stats
+```
+
+### Download a binary
+
+Download the archive for your platform from the
+[Releases page](https://github.com/samarth-sangam/go-git-local-stats/releases),
+extract it, and move `go-git-local-stats` (`go-git-local-stats.exe` on Windows)
+to a directory on your `PATH`. Each release includes a `checksums.txt` file for
+verifying the download.
+
+### go install
+
+```sh
+go install github.com/samarth-sangam/go-git-local-stats@latest
+```
+
+### Build from source
 
 Clone the repository and build the executable:
 
@@ -104,3 +126,28 @@ Run the test suite from the repository root:
 ```sh
 go test ./...
 ```
+
+## Releasing
+
+Releases are cut from `main` by pushing a semantic version tag:
+
+```sh
+git switch main && git pull
+git tag -a v0.1.0 -m "v0.1.0"
+git push origin v0.1.0
+```
+
+The `Release` workflow then builds binaries for macOS, Linux and Windows with
+GoReleaser, publishes a GitHub Release, and updates the Homebrew tap. Tags with
+a pre-release suffix such as `v0.2.0-rc.1` are published as pre-releases and do
+not update Homebrew.
+
+Check the installed version with:
+
+```sh
+go-git-local-stats -version
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
