@@ -1,0 +1,264 @@
+package stat
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+	_ "time/tzdata" // embed the tz database so location-based cases never depend on the host
+
+	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing/object"
+
+	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
+)
+
+// fixedNow is a Sunday.
+var fixedNow = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+func mustLoadLocation(t *testing.T, name string) *time.Location {
+	t.Helper()
+	loc, err := time.LoadLocation(name)
+	assert.NoError(t, err, "LoadLocation(%q)", name)
+	return loc
+}
+
+func initRepo(t *testing.T) (string, *git.Repository) {
+	t.Helper()
+	dir := t.TempDir()
+	repo, err := git.PlainInit(dir, false)
+	assert.NoError(t, err, "PlainInit")
+	return dir, repo
+}
+
+func commitAs(t *testing.T, repo *git.Repository, email string, when time.Time) {
+	t.Helper()
+	wt, err := repo.Worktree()
+	assert.NoError(t, err, "Worktree")
+	sig := &object.Signature{Name: "tester", Email: email, When: when}
+	_, err = wt.Commit("commit", &git.CommitOptions{
+		Author:            sig,
+		Committer:         sig,
+		AllowEmptyCommits: true,
+	})
+	assert.NoError(t, err, "Commit")
+}
+
+func TestCalcOffset(t *testing.T) {
+	testCases := []struct {
+		now      time.Time
+		expected int
+	}{
+		{fixedNow, 6},
+		{fixedNow.AddDate(0, 0, 1), 5},
+		{fixedNow.AddDate(0, 0, 2), 4},
+		{fixedNow.AddDate(0, 0, 3), 3},
+		{fixedNow.AddDate(0, 0, 4), 2},
+		{fixedNow.AddDate(0, 0, 5), 1},
+		{fixedNow.AddDate(0, 0, 6), 0},
+	}
+
+	for _, c := range testCases {
+		t.Run(c.now.Weekday().String(), func(t *testing.T) {
+			assert.Equal(t, calcOffset(c.now), c.expected)
+		})
+	}
+}
+
+func TestCountDaysSinceDate(t *testing.T) {
+	kolkata := mustLoadLocation(t, "Asia/Kolkata")
+	newYork := mustLoadLocation(t, "America/New_York")
+
+	testCases := []struct {
+		name     string
+		date     time.Time
+		now      time.Time
+		expected int
+	}{
+		{name: "today", date: fixedNow, now: fixedNow, expected: 0},
+		{name: "earlier today", date: getBeginningOfDay(fixedNow), now: fixedNow, expected: 0},
+		{name: "yesterday", date: fixedNow.AddDate(0, 0, -1), now: fixedNow, expected: 1},
+		{name: "183 days ago", date: fixedNow.AddDate(0, 0, -183), now: fixedNow, expected: 183},
+		{name: "184 days ago", date: fixedNow.AddDate(0, 0, -184), now: fixedNow, expected: outOfRange},
+		{name: "future date", date: fixedNow.AddDate(0, 0, 3), now: fixedNow, expected: 0},
+		{
+			// 2026-12-20 03:00 IST is 2026-12-19 21:30 UTC, i.e. yesterday in now's zone.
+			name:     "different timezone",
+			date:     time.Date(2026, 12, 20, 3, 0, 0, 0, kolkata),
+			now:      fixedNow,
+			expected: 1,
+		},
+		{
+			// DST starts 2026-03-08 in New York (a 23-hour day).
+			name:     "DST spring forward America/New_York",
+			date:     time.Date(2026, 3, 7, 12, 0, 0, 0, newYork),
+			now:      time.Date(2026, 3, 10, 12, 0, 0, 0, newYork),
+			expected: 3,
+		},
+		{
+			// DST ends 2026-11-01 in New York (a 25-hour day).
+			name:     "DST fall back America/New_York",
+			date:     time.Date(2026, 10, 31, 23, 30, 0, 0, newYork),
+			now:      time.Date(2026, 11, 2, 0, 15, 0, 0, newYork),
+			expected: 2,
+		},
+	}
+
+	for _, c := range testCases {
+		t.Run(c.name, func(t *testing.T) {
+			assert.Equal(t, countDaysSinceDate(c.date, c.now), c.expected)
+		})
+	}
+}
+
+func TestBuildCols(t *testing.T) {
+	commits := make(map[int]int, daysInLastSixMonths+1)
+	for k := 0; k <= daysInLastSixMonths; k++ {
+		commits[k] = k + 1
+	}
+
+	cols := buildCols(commits)
+
+	assert.RequireEqual(t, len(cols), weeksInLastSixMonths+1, "weeks")
+	for k, count := range commits {
+		assert.Equal(t, cols[k/7][k%7], count, "cols[%d][%d]", k/7, k%7)
+	}
+
+	t.Run("trailing partial week", func(t *testing.T) {
+		assert.Equal(t, cols[weeksInLastSixMonths], column{183, 184, 0, 0, 0, 0, 0})
+	})
+
+	t.Run("empty map", func(t *testing.T) {
+		assert.MapEqual(t, buildCols(map[int]int{}), map[int]column{})
+	})
+}
+
+func TestPrintCell(t *testing.T) {
+	const (
+		reset   = "\033[0m"
+		none    = "\033[0;37;30m"
+		low     = "\033[1;30;47m"
+		medium  = "\033[1;30;43m"
+		high    = "\033[1;30;42m"
+		todayEs = "\033[1;37;45m"
+	)
+
+	testCases := []struct {
+		name     string
+		val      int
+		today    bool
+		expected string
+	}{
+		{name: "zero", val: 0, expected: none + "  - " + reset},
+		{name: "one", val: 1, expected: low + "  1 " + reset},
+		{name: "four", val: 4, expected: low + "  4 " + reset},
+		{name: "five", val: 5, expected: medium + "  5 " + reset},
+		{name: "nine", val: 9, expected: medium + "  9 " + reset},
+		{name: "ten", val: 10, expected: high + " 10 " + reset},
+		{name: "ninety nine", val: 99, expected: high + " 99 " + reset},
+		{name: "hundred", val: 100, expected: high + "100 " + reset},
+		{name: "thousand", val: 1234, expected: high + "1234 " + reset},
+		{name: "today zero", val: 0, today: true, expected: todayEs + "  - " + reset},
+		{name: "today non-zero", val: 7, today: true, expected: todayEs + "  7 " + reset},
+		{name: "today hundred", val: 150, today: true, expected: todayEs + "150 " + reset},
+	}
+
+	for _, c := range testCases {
+		t.Run(c.name, func(t *testing.T) {
+			out := &bytes.Buffer{}
+			printCell(out, c.val, c.today)
+			assert.Equal(t, out.String(), c.expected)
+		})
+	}
+}
+
+func TestPopulateAndGetCommit(t *testing.T) {
+	const target = "me@example.com"
+
+	t.Run("not a repo", func(t *testing.T) {
+		assert.Error(t, PopulateAndGetCommit(target, t.TempDir(), map[int]int{}, fixedNow))
+	})
+
+	t.Run("empty repo", func(t *testing.T) {
+		dir, _ := initRepo(t)
+
+		commits := map[int]int{}
+		assert.NoError(t, PopulateAndGetCommit(target, dir, commits, fixedNow))
+		assert.MapEqual(t, commits, map[int]int{})
+	})
+
+	t.Run("mixed commits", func(t *testing.T) {
+		dir, repo := initRepo(t)
+
+		const daysAgoInRange = 2
+		// 186 days ago passes the Log "Since" window (183+7 days) but is past
+		// the 183-day heatmap, so it exercises the outOfRange branch.
+		commitAs(t, repo, target, fixedNow.AddDate(0, 0, -200))
+		commitAs(t, repo, target, fixedNow.AddDate(0, 0, -186))
+		commitAs(t, repo, "other@example.com", fixedNow.AddDate(0, 0, -1))
+		commitAs(t, repo, target, fixedNow.AddDate(0, 0, -daysAgoInRange))
+
+		commits := map[int]int{}
+		assert.NoError(t, PopulateAndGetCommit(target, dir, commits, fixedNow))
+		assert.MapEqual(t, commits, map[int]int{daysAgoInRange + calcOffset(fixedNow): 1})
+	})
+
+	t.Run("accumulates into existing counts", func(t *testing.T) {
+		dir, repo := initRepo(t)
+		commitAs(t, repo, target, fixedNow.Add(-2*time.Hour))
+		commitAs(t, repo, target, fixedNow.Add(-1*time.Hour))
+
+		key := calcOffset(fixedNow)
+		commits := map[int]int{key: 3}
+		assert.NoError(t, PopulateAndGetCommit(target, dir, commits, fixedNow))
+		assert.MapEqual(t, commits, map[int]int{key: 5})
+	})
+}
+
+func TestGetCommitsFromRepositoriesBy(t *testing.T) {
+	const target = "me@example.com"
+	dir, repo := initRepo(t)
+	commitAs(t, repo, target, fixedNow.AddDate(0, 0, -1))
+
+	repos := []string{dir, t.TempDir(), dir}
+	got := getCommitsFromRepositoriesBy(target, repos, fixedNow)
+
+	want := make(map[int]int, daysInLastSixMonths+1)
+	for k := 0; k <= daysInLastSixMonths; k++ {
+		want[k] = 0
+	}
+	want[1+calcOffset(fixedNow)] = 2
+
+	assert.MapEqual(t, got, want)
+}
+
+func TestPrintDayCol(t *testing.T) {
+	want := map[int]string{0: "     ", 1: " Fri ", 2: "     ", 3: " Wed ", 4: "     ", 5: " Mon ", 6: "     "}
+	for day, expected := range want {
+		out := &bytes.Buffer{}
+		printDayCol(out, day)
+		assert.Equal(t, out.String(), expected, "day %d", day)
+	}
+}
+
+func TestStats(t *testing.T) {
+	const todayEscape = "\033[1;37;45m"
+
+	out := &bytes.Buffer{}
+	Stats("me@example.com", nil, fixedNow, out)
+
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	assert.RequireEqual(t, len(lines), 8, "lines (month header + 7 weekdays)")
+
+	header := lines[0]
+	last := -1
+	for _, m := range []string{"Jul", "Aug", "Sep", "Oct", "Nov", "Dec"} {
+		i := strings.Index(header, m)
+		assert.True(t, i > last, "month %s missing or out of order in header %q", m, header)
+		last = i
+	}
+
+	assert.Equal(t, strings.Count(out.String(), todayEscape), 1, "highlighted today cells")
+	// fixedNow is a Sunday (offset 6), so today sits in the first weekday row.
+	assert.Contains(t, lines[1], todayEscape, "Sunday row")
+}
