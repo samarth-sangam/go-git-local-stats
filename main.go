@@ -41,6 +41,22 @@ func run(args []string, out, errOut io.Writer) int {
 		return 0
 	}
 
+	if opts.Remove != "" {
+		if err := scan.RemoveFolder(opts.Remove, false, out); err != nil {
+			fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+
+	if opts.RemoveRecursive != "" {
+		if err := scan.RemoveFolder(opts.RemoveRecursive, true, out); err != nil {
+			fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+
 	repos, err := scan.GetConfiguredRepos()
 	if err != nil {
 		fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)

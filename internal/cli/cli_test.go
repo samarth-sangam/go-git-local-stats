@@ -73,3 +73,31 @@ func TestParseOptionsBack(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, opts.Back, 2)
 }
+
+func TestParseOptionsRemove(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	opts, err := ParseOptions([]string{"-remove", "~/git"}, &bytes.Buffer{})
+	assert.NoError(t, err)
+	assert.Equal(t, opts.Remove, filepath.Join(home, "git"))
+
+	opts, err = ParseOptions([]string{"-remove-recursive", "~/git"}, &bytes.Buffer{})
+	assert.NoError(t, err)
+	assert.Equal(t, opts.RemoveRecursive, filepath.Join(home, "git"))
+}
+
+func TestParseOptionsRejectsMultipleActions(t *testing.T) {
+	for _, args := range [][]string{
+		{"-add", "a", "-remove", "b"},
+		{"-add", "a", "-remove-recursive", "b"},
+		{"-remove", "a", "-remove-recursive", "b"},
+	} {
+		errOut := &bytes.Buffer{}
+
+		_, err := ParseOptions(args, errOut)
+
+		assert.Error(t, err, "%v", args)
+		assert.Equal(t, errOut.String(), "use only one of -add, -remove and -remove-recursive\n")
+	}
+}

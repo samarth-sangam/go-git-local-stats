@@ -15,11 +15,12 @@ var (
 		"vendor":       true,
 	}
 
-	FileCannotBeCreated  = newFileErr("File cannot be created")
-	FileCannotBeAccessed = newFileErr("File cannot be accessed")
-	FileCannotBeRead     = newFileErr("File cannot be read")
-	FileCannotBeWritten  = newFileErr("File cannot be written")
-	DirCannotBeAccessed  = newFileErr("Directory cannot be accessed")
+	FileCannotBeCreated      = newFileErr("File cannot be created")
+	FileCannotBeAccessed     = newFileErr("File cannot be accessed")
+	FileCannotBeRead         = newFileErr("File cannot be read")
+	FileCannotBeWritten      = newFileErr("File cannot be written")
+	DirCannotBeAccessed      = newFileErr("Directory cannot be accessed")
+	NoSavedRepositoryMatches = newFileErr("No saved repository matches")
 )
 
 const (
@@ -50,6 +51,9 @@ type FileError struct {
 }
 
 func (err *FileError) Error() string {
+	if err.Err == nil {
+		return fmt.Sprintf("%s (%s)", err.Kind, err.Path)
+	}
 	return fmt.Sprintf("%s (%s): %v", err.Kind, err.Path, err.Err)
 }
 
@@ -248,4 +252,81 @@ func GetConfiguredRepos() ([]string, error) {
 	}
 
 	return repos, nil
+}
+
+func matchesPath(repo, pathToRemove, absolutePath string, recursive bool) bool {
+	if !filepath.IsAbs(repo) {
+		return filepath.Clean(repo) == filepath.Clean(pathToRemove)
+	}
+
+	rel, err := filepath.Rel(absolutePath, repo)
+	if err != nil {
+		return false
+	}
+
+	if rel == "." {
+		return true
+	}
+
+	return recursive && filepath.IsLocal(rel)
+}
+
+func splitRepos(currentRepos []string, pathToRemove, absolutePath string, recursive bool) (kept, removed []string) {
+	for _, repo := range currentRepos {
+		if matchesPath(repo, pathToRemove, absolutePath, recursive) {
+			removed = append(removed, repo)
+		} else {
+			kept = append(kept, repo)
+		}
+	}
+	return
+}
+
+func RemoveFolder(pathToRemove string, recursive bool, out io.Writer) error {
+	absolutePathToRemove, err := filepath.Abs(pathToRemove)
+	if err != nil {
+		return &FileError{
+			Kind: DirCannotBeAccessed,
+			Path: pathToRemove,
+			Err:  err,
+		}
+	}
+
+	repos, err := GetConfiguredRepos()
+	if err != nil {
+		return err
+	}
+
+	kept, removed := splitRepos(repos, pathToRemove, absolutePathToRemove, recursive)
+	if len(removed) == 0 {
+		var hint error
+		if !recursive {
+			_, beneath := splitRepos(repos, pathToRemove, absolutePathToRemove, true)
+			if len(beneath) > 0 {
+				hint = fmt.Errorf("%d saved beneath it, use -remove-recursive to remove", len(beneath))
+			}
+		}
+		return &FileError{
+			Kind: NoSavedRepositoryMatches,
+			Path: absolutePathToRemove,
+			Err:  hint,
+		}
+	}
+
+	file, err := GetDefaultFile()
+	if err != nil {
+		return err
+	}
+
+	if err := UpdateReposToFile(file, kept); err != nil {
+		return err
+	}
+
+	fmt.Fprintf(out, "Removed repositories:\n\n")
+	for _, repo := range removed {
+		fmt.Fprintln(out, repo)
+	}
+	fmt.Fprintf(out, "\nSuccessfully removed %d\n", len(removed))
+
+	return nil
 }

@@ -224,5 +224,50 @@ func TestCacheFolderSavesAbsolutePath(t *testing.T) {
 	got, err := GetConfiguredRepos()
 	assert.NoError(t, err)
 	assert.SliceEqual(t, got, []string{repo})
+}
 
+func TestRemoveFolder(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	file, err := GetDefaultFile()
+	assert.NoError(t, err)
+	assert.NoError(t, UpdateReposToFile(file, []string{"/git/work/api", "/git/other"}))
+
+	assert.Error(t, RemoveFolder("/git/work", false, io.Discard))
+
+	out := &bytes.Buffer{}
+	assert.NoError(t, RemoveFolder("/git/work", true, out))
+	assert.Contains(t, out.String(), "Successfully removed 1")
+
+	got, err := GetConfiguredRepos()
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got, []string{"/git/other"})
+}
+
+func TestRemoveFolderRelativePath(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+	repo, err := filepath.Abs("proj")
+	assert.NoError(t, err)
+	file, err := GetDefaultFile()
+	assert.NoError(t, err)
+	assert.NoError(t, UpdateReposToFile(file, []string{repo, "old", "/git/other"}))
+
+	assert.NoError(t, RemoveFolder("proj", false, io.Discard))
+	assert.NoError(t, RemoveFolder("old", false, io.Discard))
+
+	got, err := GetConfiguredRepos()
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got, []string{"/git/other"})
+}
+
+func TestSplitRepos(t *testing.T) {
+	saved := []string{"/git/work", "/git/work/api", "/git/workshop"}
+
+	kept, removed := splitRepos(saved, "/git/work", "/git/work", false)
+	assert.SliceEqual(t, kept, []string{"/git/work/api", "/git/workshop"})
+	assert.SliceEqual(t, removed, []string{"/git/work"})
+
+	kept, removed = splitRepos(saved, "/git/work", "/git/work", true)
+	assert.SliceEqual(t, kept, []string{"/git/workshop"})
+	assert.SliceEqual(t, removed, []string{"/git/work", "/git/work/api"})
 }
