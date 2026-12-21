@@ -55,7 +55,7 @@ func run(args []string, out, errOut io.Writer) int {
 			return 1
 		}
 	}
-	stat.Stats(email, repos, time.Now(), out)
+	stat.Stats(email, repos, time.Now(), opts.Back, out)
 	return 0
 }
 
