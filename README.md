@@ -16,6 +16,7 @@ commits by day. Repositories are added once and stored for later use.
 - Skips `node_modules` and `vendor` directories
 - Prevents duplicate repository entries
 - Pages back through older history in six-month steps
+- Removes saved repositories individually or by folder
 
 ## Requirements
 
@@ -77,6 +78,23 @@ For a built executable:
 The tool detects directories containing `.git` and prints each repository it
 finds. Repository paths are saved in `~/.go-git-local-stats`, with one path per
 line. Existing entries are retained, and duplicates are removed.
+
+## Remove repositories
+
+Remove one saved repository:
+
+```sh
+go run . -remove /path/to/project
+```
+
+Remove a folder and every saved repository beneath it:
+
+```sh
+go run . -remove-recursive /path/to/projects
+```
+
+This only changes the saved list; nothing on disk is deleted. It also works for
+repositories you have already moved or deleted.
 
 ## Display commit statistics
 
