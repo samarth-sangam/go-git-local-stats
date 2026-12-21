@@ -210,8 +210,17 @@ func AddRepositoriesToFile(file string, repositories []string) error {
 }
 
 func CacheFolder(folderName string, out io.Writer) error {
+	absoluteFolderName, err := filepath.Abs(folderName)
+	if err != nil {
+		return &FileError{
+			Kind: DirCannotBeAccessed,
+			Path: folderName,
+			Err:  err,
+		}
+	}
+
 	fmt.Fprintf(out, "Found folders:\n\n")
-	repositories, err := GetRepositoriesRecursively(folderName, out)
+	repositories, err := GetRepositoriesRecursively(absoluteFolderName, out)
 	if err != nil {
 		return err
 	}

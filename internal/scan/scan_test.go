@@ -204,3 +204,25 @@ func TestCacheFolderAndGetConfiguredRepos(t *testing.T) {
 	assert.NoError(t, err)
 	assert.SliceEqual(t, got, []string{repo})
 }
+
+func TestCacheFolderSavesAbsolutePath(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	root := t.TempDir()
+	nested := filepath.Join(root, "nested")
+	repo := filepath.Join(nested, "proj")
+	assert.NoError(t, os.MkdirAll(filepath.Join(repo, ".git"), 0755))
+
+	t.Chdir(nested)
+	out := &bytes.Buffer{}
+	assert.NoError(t, CacheFolder(".", out))
+	assert.Contains(t, out.String(), repo)
+	assert.Contains(t, out.String(), "Successfully added")
+
+	assert.NoError(t, CacheFolder(root, io.Discard), "second CacheFolder")
+
+	got, err := GetConfiguredRepos()
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got, []string{repo})
+
+}
