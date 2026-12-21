@@ -17,9 +17,19 @@ const (
 	daysInLastSixMonths            = 183
 	weeksInLastSixMonths           = 26
 	numberOfDaysInAWeekZeroIndexed = 6
+	daysPerPage                    = weeksInLastSixMonths * 7
 )
 
 type column [7]int
+
+type window struct {
+	end     time.Time
+	current bool
+}
+
+func newWindow(now time.Time, back int) window {
+	return window{end: now.AddDate(0, 0, -back*daysPerPage), current: back == 0}
+}
 
 func calcOffset(now time.Time) int {
 	return numberOfDaysInAWeekZeroIndexed - int(now.Weekday())
@@ -46,7 +56,7 @@ func countDaysSinceDate(date, now time.Time) int {
 	return days
 }
 
-func PopulateAndGetCommit(email string, repoPath string, commits map[int]int, now time.Time) error {
+func PopulateAndGetCommit(email string, repoPath string, commits map[int]int, w window) error {
 	repo, err := git.PlainOpen(repoPath)
 	if err != nil {
 		return err
@@ -61,7 +71,7 @@ func PopulateAndGetCommit(email string, repoPath string, commits map[int]int, no
 		return err
 	}
 
-	since := getBeginningOfDay(now).AddDate(0, 0, -(daysInLastSixMonths + 7))
+	since := getBeginningOfDay(w.end).AddDate(0, 0, -(daysInLastSixMonths + 7))
 	iterator, err := repo.Log(&git.LogOptions{From: ref.Hash(),
 		Since: &since})
 	if err != nil {
@@ -69,13 +79,18 @@ func PopulateAndGetCommit(email string, repoPath string, commits map[int]int, no
 	}
 	defer iterator.Close()
 
-	offset := calcOffset(now)
+	offset := calcOffset(w.end)
+	endDay := getBeginningOfDay(w.end)
 	err = iterator.ForEach(func(c *object.Commit) error {
 		if c.Author.Email != email {
 			return nil
 		}
 
-		daysAgo := countDaysSinceDate(c.Author.When, now)
+		if !w.current && getBeginningOfDay(c.Author.When.In(w.end.Location())).After(endDay) {
+			return nil
+		}
+
+		daysAgo := countDaysSinceDate(c.Author.When, w.end)
 		if daysAgo == outOfRange {
 			return nil
 		}
@@ -91,7 +106,7 @@ func PopulateAndGetCommit(email string, repoPath string, commits map[int]int, no
 	return nil
 }
 
-func getCommitsFromRepositoriesBy(email string, repos []string, now time.Time) map[int]int {
+func getCommitsFromRepositoriesBy(email string, repos []string, w window) map[int]int {
 	daysInMap := daysInLastSixMonths
 
 	commits := make(map[int]int, daysInMap+1)
@@ -100,7 +115,7 @@ func getCommitsFromRepositoriesBy(email string, repos []string, now time.Time) m
 	}
 
 	for _, path := range repos {
-		err := PopulateAndGetCommit(email, path, commits, now)
+		err := PopulateAndGetCommit(email, path, commits, w)
 		if err != nil {
 			slog.Warn("Could not access repo " + path)
 		}
@@ -189,9 +204,9 @@ func printCell(out io.Writer, val int, today bool) {
 	fmt.Fprintf(out, escape+str+"\033[0m", val)
 }
 
-func printCells(out io.Writer, columns map[int]column, now time.Time) {
-	printMonths(out, now)
-	offset := calcOffset(now)
+func printCells(out io.Writer, columns map[int]column, w window) {
+	printMonths(out, w.end)
+	offset := calcOffset(w.end)
 	for j := 6; j >= 0; j-- {
 		for i := weeksInLastSixMonths + 1; i >= 0; i-- {
 			if i == weeksInLastSixMonths+1 {
@@ -200,7 +215,7 @@ func printCells(out io.Writer, columns map[int]column, now time.Time) {
 
 			if col, ok := columns[i]; ok {
 				if i == 0 && j == offset {
-					printCell(out, col[j], true)
+					printCell(out, col[j], w.current)
 					continue
 				}
 
@@ -213,12 +228,17 @@ func printCells(out io.Writer, columns map[int]column, now time.Time) {
 	}
 }
 
-func printCommitStats(out io.Writer, commits map[int]int, now time.Time) {
+func printCommitStats(out io.Writer, commits map[int]int, w window) {
 	cols := buildCols(commits)
-	printCells(out, cols, now)
+	if !w.current {
+		start := w.end.AddDate(0, 0, -daysInLastSixMonths)
+		fmt.Fprintf(out, "%s to %s\n", start.Format(time.DateOnly), w.end.Format(time.DateOnly))
+	}
+	printCells(out, cols, w)
 }
 
-func Stats(email string, repos []string, now time.Time, out io.Writer) {
-	commits := getCommitsFromRepositoriesBy(email, repos, now)
-	printCommitStats(out, commits, now)
+func Stats(email string, repos []string, now time.Time, back int, out io.Writer) {
+	w := newWindow(now, back)
+	commits := getCommitsFromRepositoriesBy(email, repos, w)
+	printCommitStats(out, commits, w)
 }

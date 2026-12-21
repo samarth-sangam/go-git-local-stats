@@ -37,3 +37,39 @@ func TestParseOptionsPrintsErrorsOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestParseOptionsValidatesBack(t *testing.T) {
+	for _, args := range [][]string{{"-back", "-1"}, {"-back", "21"}} {
+		errOut := &bytes.Buffer{}
+
+		_, err := ParseOptions(args, errOut)
+
+		assert.Error(t, err, "%v", args)
+		assert.Equal(t, errOut.String(), "invalid -back value: must be between 0 and 20 (inclusive)\n")
+	}
+}
+
+func TestOptionsValidateBackBoundaries(t *testing.T) {
+	for _, back := range []int{-1, 21} {
+		err := (Options{Back: back}).Validate()
+		assert.Error(t, err, "back %d", back)
+		if err != nil {
+			assert.Equal(t, err.Error(), "invalid -back value: must be between 0 and 20 (inclusive)")
+		}
+	}
+
+	for _, back := range []int{0, 20} {
+		err := (Options{Back: back}).Validate()
+		assert.NoError(t, err, "back %d", back)
+	}
+}
+
+func TestParseOptionsBack(t *testing.T) {
+	opts, err := ParseOptions(nil, &bytes.Buffer{})
+	assert.NoError(t, err)
+	assert.Equal(t, opts.Back, 0)
+
+	opts, err = ParseOptions([]string{"-back", "2"}, &bytes.Buffer{})
+	assert.NoError(t, err)
+	assert.Equal(t, opts.Back, 2)
+}

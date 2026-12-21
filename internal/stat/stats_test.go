@@ -15,6 +15,7 @@ import (
 
 // fixedNow is a Sunday.
 var fixedNow = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+var currentWindow = newWindow(fixedNow, 0)
 
 func mustLoadLocation(t *testing.T, name string) *time.Location {
 	t.Helper()
@@ -33,12 +34,16 @@ func initRepo(t *testing.T) (string, *git.Repository) {
 
 func commitAs(t *testing.T, repo *git.Repository, email string, when time.Time) {
 	t.Helper()
+	commitWithDates(t, repo, email, when, when)
+}
+
+func commitWithDates(t *testing.T, repo *git.Repository, email string, authored, committed time.Time) {
+	t.Helper()
 	wt, err := repo.Worktree()
 	assert.NoError(t, err, "Worktree")
-	sig := &object.Signature{Name: "tester", Email: email, When: when}
 	_, err = wt.Commit("commit", &git.CommitOptions{
-		Author:            sig,
-		Committer:         sig,
+		Author:            &object.Signature{Name: "tester", Email: email, When: authored},
+		Committer:         &object.Signature{Name: "tester", Email: email, When: committed},
 		AllowEmptyCommits: true,
 	})
 	assert.NoError(t, err, "Commit")
@@ -176,14 +181,14 @@ func TestPopulateAndGetCommit(t *testing.T) {
 	const target = "me@example.com"
 
 	t.Run("not a repo", func(t *testing.T) {
-		assert.Error(t, PopulateAndGetCommit(target, t.TempDir(), map[int]int{}, fixedNow))
+		assert.Error(t, PopulateAndGetCommit(target, t.TempDir(), map[int]int{}, currentWindow))
 	})
 
 	t.Run("empty repo", func(t *testing.T) {
 		dir, _ := initRepo(t)
 
 		commits := map[int]int{}
-		assert.NoError(t, PopulateAndGetCommit(target, dir, commits, fixedNow))
+		assert.NoError(t, PopulateAndGetCommit(target, dir, commits, currentWindow))
 		assert.MapEqual(t, commits, map[int]int{})
 	})
 
@@ -199,7 +204,7 @@ func TestPopulateAndGetCommit(t *testing.T) {
 		commitAs(t, repo, target, fixedNow.AddDate(0, 0, -daysAgoInRange))
 
 		commits := map[int]int{}
-		assert.NoError(t, PopulateAndGetCommit(target, dir, commits, fixedNow))
+		assert.NoError(t, PopulateAndGetCommit(target, dir, commits, currentWindow))
 		assert.MapEqual(t, commits, map[int]int{daysAgoInRange + calcOffset(fixedNow): 1})
 	})
 
@@ -210,7 +215,7 @@ func TestPopulateAndGetCommit(t *testing.T) {
 
 		key := calcOffset(fixedNow)
 		commits := map[int]int{key: 3}
-		assert.NoError(t, PopulateAndGetCommit(target, dir, commits, fixedNow))
+		assert.NoError(t, PopulateAndGetCommit(target, dir, commits, currentWindow))
 		assert.MapEqual(t, commits, map[int]int{key: 5})
 	})
 }
@@ -221,7 +226,7 @@ func TestGetCommitsFromRepositoriesBy(t *testing.T) {
 	commitAs(t, repo, target, fixedNow.AddDate(0, 0, -1))
 
 	repos := []string{dir, t.TempDir(), dir}
-	got := getCommitsFromRepositoriesBy(target, repos, fixedNow)
+	got := getCommitsFromRepositoriesBy(target, repos, currentWindow)
 
 	want := make(map[int]int, daysInLastSixMonths+1)
 	for k := 0; k <= daysInLastSixMonths; k++ {
@@ -245,7 +250,7 @@ func TestStats(t *testing.T) {
 	const todayEscape = "\033[1;37;45m"
 
 	out := &bytes.Buffer{}
-	Stats("me@example.com", nil, fixedNow, out)
+	Stats("me@example.com", nil, fixedNow, 0, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	assert.RequireEqual(t, len(lines), 8, "lines (month header + 7 weekdays)")
@@ -261,4 +266,62 @@ func TestStats(t *testing.T) {
 	assert.Equal(t, strings.Count(out.String(), todayEscape), 1, "highlighted today cells")
 	// fixedNow is a Sunday (offset 6), so today sits in the first weekday row.
 	assert.Contains(t, lines[1], todayEscape, "Sunday row")
+}
+
+func TestNewWindow(t *testing.T) {
+	for back, end := range []string{"2026-12-20", "2026-06-21", "2025-12-21"} {
+		got := newWindow(fixedNow, back)
+		assert.Equal(t, got.end.Format(time.DateOnly), end, "back %d", back)
+		assert.Equal(t, got.end.Weekday(), fixedNow.Weekday(), "back %d", back)
+		assert.Equal(t, got.current, back == 0, "back %d", back)
+	}
+}
+
+func TestPopulateAndGetCommitPages(t *testing.T) {
+	const target = "me@example.com"
+	offset := calcOffset(fixedNow)
+
+	testCases := []struct {
+		name          string
+		authoredAgo   int
+		committedAgo  int
+		daysBeforeEnd map[int]int // page -> days before that page's end
+	}{
+		{"recent", 10, 10, map[int]int{0: 10}},
+		{"one page back", 200, 200, map[int]int{1: 18}},
+		{"two pages back", 400, 400, map[int]int{2: 36}},
+		{"last day before the overlap", 181, 181, map[int]int{0: 181}},
+		{"overlap", 182, 182, map[int]int{0: 182, 1: 0}},
+		{"first day after the overlap", 184, 184, map[int]int{1: 2}},
+		{"rebased later", 200, 1, map[int]int{1: 18}},
+	}
+
+	for _, c := range testCases {
+		t.Run(c.name, func(t *testing.T) {
+			dir, repo := initRepo(t)
+			commitWithDates(t, repo, target,
+				fixedNow.AddDate(0, 0, -c.authoredAgo), fixedNow.AddDate(0, 0, -c.committedAgo))
+
+			for back := range 3 {
+				want := map[int]int{}
+				if days, ok := c.daysBeforeEnd[back]; ok {
+					want[days+offset] = 1
+				}
+				got := map[int]int{}
+				assert.NoError(t, PopulateAndGetCommit(target, dir, got, newWindow(fixedNow, back)))
+				assert.MapEqual(t, got, want, "back %d", back)
+			}
+		})
+	}
+}
+
+func TestStatsOlderPage(t *testing.T) {
+	out := &bytes.Buffer{}
+	Stats("me@example.com", nil, fixedNow, 1, out)
+
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	assert.RequireEqual(t, len(lines), 9, "lines (date range + month header + 7 weekdays)")
+	assert.Equal(t, lines[0], "2025-12-20 to 2026-06-21")
+	assert.SliceEqual(t, strings.Fields(lines[1]), []string{"Jan", "Feb", "Mar", "Apr", "May", "Jun"})
+	assert.Equal(t, strings.Count(out.String(), "\033[1;37;45m"), 0, "highlighted today cells")
 }

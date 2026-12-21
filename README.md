@@ -15,6 +15,7 @@ commits by day. Repositories are added once and stored for later use.
 - Caches repository paths in `~/.go-git-local-stats`
 - Skips `node_modules` and `vendor` directories
 - Prevents duplicate repository entries
+- Pages back through older history in six-month steps
 
 ## Requirements
 
@@ -103,6 +104,17 @@ If `-email` is not given, a global email must be configured. Emails set through
  `[include]` or `[includeIf]` in your Git configuration are not read, so pass
  `-email` in that case.
 
+To see older commits, pass `-back` with the number of six-month periods to go
+back, from 0 (the default) to 20:
+
+```sh
+go run . -back 1   # 12 to 6 months ago
+go run . -back 2   # 18 to 12 months ago
+```
+
+Each period is 26 weeks, and neighbouring periods overlap by two days. Older
+periods print their date range above the heatmap.
+
 ## Heatmap colors
 
 Cells are colored according to the number of matching commits:
@@ -114,8 +126,8 @@ Cells are colored according to the number of matching commits:
 | 5-9 | Medium | Yellow |
 | 10+ | High | Green |
 
-Today is highlighted separately, and commits older than the six-month display
-range are ignored.
+Today is highlighted separately on the current heatmap. Commits outside the
+displayed period are ignored; use `-back` to see older ones.
 
 ## Configuration
 

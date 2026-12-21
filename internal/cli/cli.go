@@ -13,6 +13,15 @@ type Options struct {
 	Folder      string
 	Email       string
 	ShowVersion bool
+	Back        int
+}
+
+func (o Options) Validate() error {
+	if o.Back < 0 || o.Back > 20 {
+		return fmt.Errorf("invalid -back value: must be between 0 and 20 (inclusive)")
+	}
+
+	return nil
 }
 
 func expandHomePath(path string) (string, error) {
@@ -38,6 +47,7 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	flags.StringVar(&opts.Folder, "add", "", "add a new folder to scan the git repositories")
 	flags.StringVar(&opts.Email, "email", "", "the author email to report on (default: your global Git user.email)")
 	flags.BoolVar(&opts.ShowVersion, "version", false, "print the version and exit")
+	flags.IntVar(&opts.Back, "back", 0, "go back this many 6-month periods, 0 to 20 (1 shows 12 to 6 months ago)")
 	flags.Usage = func() {
 		fmt.Fprintf(errOut, "Usage: go-git-local-stats [options]\n\n")
 		flags.PrintDefaults()
@@ -46,8 +56,14 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	if err := flags.Parse(args); err != nil {
 		return Options{}, err
 	}
+
 	if flags.NArg() != 0 {
 		err := fmt.Errorf("unexpected argument(s): %s", strings.Join(flags.Args(), " "))
+		fmt.Fprintln(errOut, err)
+		return Options{}, err
+	}
+
+	if err := opts.Validate(); err != nil {
 		fmt.Fprintln(errOut, err)
 		return Options{}, err
 	}
