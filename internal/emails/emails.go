@@ -65,17 +65,3 @@ func RemoveEmail(email string, out io.Writer) error {
 
 	return nil
 }
-
-func GetConfiguredEmails() ([]string, error) {
-	filePath, err := config.GetDefaultFile()
-	if err != nil {
-		return nil, err
-	}
-
-	cfg, err := config.Load(filePath)
-	if err != nil {
-		return nil, err
-	}
-
-	return cfg.Emails, nil
-}

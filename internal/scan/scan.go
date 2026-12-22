@@ -111,20 +111,6 @@ func CacheFolder(folderName string, out io.Writer) error {
 	return nil
 }
 
-func GetConfiguredRepos() ([]string, error) {
-	file, err := config.GetDefaultFile()
-	if err != nil {
-		return nil, err
-	}
-
-	cfg, err := config.Load(file)
-	if err != nil {
-		return nil, err
-	}
-
-	return cfg.Repositories, nil
-}
-
 func matchesPath(repo, pathToRemove, absolutePath string, recursive bool) bool {
 	if !filepath.IsAbs(repo) {
 		return filepath.Clean(repo) == filepath.Clean(pathToRemove)

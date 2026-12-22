@@ -11,6 +11,13 @@ import (
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
 )
 
+func savedEmails(t *testing.T, file string) []string {
+	t.Helper()
+	cfg, err := config.Load(file)
+	assert.NoError(t, err)
+	return cfg.Emails
+}
+
 // setup points HOME at a temp dir and, if cfg is given, writes it as the
 // saved config. It returns the config file's path.
 func setup(t *testing.T, cfg *config.Config) string {
@@ -33,15 +40,13 @@ func readFile(t *testing.T, file string) string {
 
 func TestAddEmail(t *testing.T) {
 	t.Run("adds trimmed and lowercased", func(t *testing.T) {
-		setup(t, nil)
+		file := setup(t, nil)
 		out := &bytes.Buffer{}
 
 		assert.NoError(t, AddEmail("  John.Doe@Example.com ", out))
 		assert.Equal(t, out.String(), "Added email: john.doe@example.com\n")
 
-		got, err := GetConfiguredEmails()
-		assert.NoError(t, err)
-		assert.SliceEqual(t, got, []string{"john.doe@example.com"})
+		assert.SliceEqual(t, savedEmails(t, file), []string{"john.doe@example.com"})
 	})
 
 	t.Run("duplicate in another case is reported, file untouched", func(t *testing.T) {
@@ -96,15 +101,13 @@ func TestAddEmail(t *testing.T) {
 
 func TestRemoveEmail(t *testing.T) {
 	t.Run("removes a match in another case and saves", func(t *testing.T) {
-		setup(t, &config.Config{Emails: []string{"a@x.com", "b@x.com"}})
+		file := setup(t, &config.Config{Emails: []string{"a@x.com", "b@x.com"}})
 		out := &bytes.Buffer{}
 
 		assert.NoError(t, RemoveEmail(" A@X.COM ", out))
 		assert.Equal(t, out.String(), "Removed email: a@x.com\n")
 
-		got, err := GetConfiguredEmails()
-		assert.NoError(t, err)
-		assert.SliceEqual(t, got, []string{"b@x.com"}, "removal is saved")
+		assert.SliceEqual(t, savedEmails(t, file), []string{"b@x.com"}, "removal is saved")
 	})
 
 	t.Run("unknown email is an error, file untouched", func(t *testing.T) {
@@ -137,32 +140,13 @@ func TestRemoveEmail(t *testing.T) {
 	})
 
 	t.Run("same spelling twice is saved once", func(t *testing.T) {
-		setup(t, nil)
+		file := setup(t, nil)
 		assert.NoError(t, AddEmail("me@x.com", io.Discard))
 		out := &bytes.Buffer{}
 		assert.NoError(t, AddEmail("me@x.com", out))
 		assert.Equal(t, out.String(), "Email already saved: me@x.com\n")
 
-		got, err := GetConfiguredEmails()
-		assert.NoError(t, err)
-		assert.SliceEqual(t, got, []string{"me@x.com"})
-	})
-}
-
-func TestGetConfiguredEmails(t *testing.T) {
-	t.Run("no config file yet", func(t *testing.T) {
-		setup(t, nil)
-		got, err := GetConfiguredEmails()
-		assert.NoError(t, err)
-		assert.True(t, got != nil, "never nil")
-		assert.SliceEqual(t, got, []string{})
-	})
-
-	t.Run("returns saved emails in order", func(t *testing.T) {
-		setup(t, &config.Config{Emails: []string{"b@x.com", "a@x.com"}})
-		got, err := GetConfiguredEmails()
-		assert.NoError(t, err)
-		assert.SliceEqual(t, got, []string{"b@x.com", "a@x.com"})
+		assert.SliceEqual(t, savedEmails(t, file), []string{"me@x.com"})
 	})
 }
 
@@ -171,10 +155,6 @@ func TestStopsOnInvalidConfig(t *testing.T) {
 	actions := map[string]func(io.Writer) error{
 		"add":    func(out io.Writer) error { return AddEmail("me@x.com", out) },
 		"remove": func(out io.Writer) error { return RemoveEmail("me@x.com", out) },
-		"get": func(io.Writer) error {
-			_, err := GetConfiguredEmails()
-			return err
-		},
 	}
 
 	for name, action := range actions {
