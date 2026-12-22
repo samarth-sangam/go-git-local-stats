@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/go-git/go-git/v6"
@@ -56,7 +57,7 @@ func countDaysSinceDate(date, now time.Time) int {
 	return days
 }
 
-func PopulateAndGetCommit(email string, repoPath string, commits map[int]int, w window) error {
+func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, commits map[int]int, w window) error {
 	repo, err := git.PlainOpen(repoPath)
 	if err != nil {
 		return err
@@ -82,7 +83,7 @@ func PopulateAndGetCommit(email string, repoPath string, commits map[int]int, w 
 	offset := calcOffset(w.end)
 	endDay := getBeginningOfDay(w.end)
 	err = iterator.ForEach(func(c *object.Commit) error {
-		if c.Author.Email != email {
+		if _, ok := lowercaseEmailsSet[strings.ToLower(c.Author.Email)]; !ok {
 			return nil
 		}
 
@@ -106,7 +107,12 @@ func PopulateAndGetCommit(email string, repoPath string, commits map[int]int, w 
 	return nil
 }
 
-func getCommitsFromRepositoriesBy(email string, repos []string, w window) map[int]int {
+func getCommitsFromRepositoriesBy(emails []string, repos []string, w window) map[int]int {
+	lowercaseEmailsSet := make(map[string]struct{}, len(emails))
+	for _, email := range emails {
+		lowercaseEmailsSet[strings.ToLower(email)] = struct{}{}
+	}
+
 	daysInMap := daysInLastSixMonths
 
 	commits := make(map[int]int, daysInMap+1)
@@ -115,7 +121,7 @@ func getCommitsFromRepositoriesBy(email string, repos []string, w window) map[in
 	}
 
 	for _, path := range repos {
-		err := PopulateAndGetCommit(email, path, commits, w)
+		err := populateCommits(lowercaseEmailsSet, path, commits, w)
 		if err != nil {
 			slog.Warn("Could not access repo " + path)
 		}
@@ -237,8 +243,8 @@ func printCommitStats(out io.Writer, commits map[int]int, w window) {
 	printCells(out, cols, w)
 }
 
-func Stats(email string, repos []string, now time.Time, back int, out io.Writer) {
+func Stats(emails []string, repos []string, now time.Time, back int, out io.Writer) {
 	w := newWindow(now, back)
-	commits := getCommitsFromRepositoriesBy(email, repos, w)
+	commits := getCommitsFromRepositoriesBy(emails, repos, w)
 	printCommitStats(out, commits, w)
 }

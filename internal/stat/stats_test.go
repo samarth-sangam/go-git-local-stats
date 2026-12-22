@@ -177,18 +177,19 @@ func TestPrintCell(t *testing.T) {
 	}
 }
 
-func TestPopulateAndGetCommit(t *testing.T) {
+func TestPopulateCommits(t *testing.T) {
 	const target = "me@example.com"
+	set := map[string]struct{}{target: {}}
 
 	t.Run("not a repo", func(t *testing.T) {
-		assert.Error(t, PopulateAndGetCommit(target, t.TempDir(), map[int]int{}, currentWindow))
+		assert.Error(t, populateCommits(set, t.TempDir(), map[int]int{}, currentWindow))
 	})
 
 	t.Run("empty repo", func(t *testing.T) {
 		dir, _ := initRepo(t)
 
 		commits := map[int]int{}
-		assert.NoError(t, PopulateAndGetCommit(target, dir, commits, currentWindow))
+		assert.NoError(t, populateCommits(set, dir, commits, currentWindow))
 		assert.MapEqual(t, commits, map[int]int{})
 	})
 
@@ -204,7 +205,7 @@ func TestPopulateAndGetCommit(t *testing.T) {
 		commitAs(t, repo, target, fixedNow.AddDate(0, 0, -daysAgoInRange))
 
 		commits := map[int]int{}
-		assert.NoError(t, PopulateAndGetCommit(target, dir, commits, currentWindow))
+		assert.NoError(t, populateCommits(set, dir, commits, currentWindow))
 		assert.MapEqual(t, commits, map[int]int{daysAgoInRange + calcOffset(fixedNow): 1})
 	})
 
@@ -215,24 +216,26 @@ func TestPopulateAndGetCommit(t *testing.T) {
 
 		key := calcOffset(fixedNow)
 		commits := map[int]int{key: 3}
-		assert.NoError(t, PopulateAndGetCommit(target, dir, commits, currentWindow))
+		assert.NoError(t, populateCommits(set, dir, commits, currentWindow))
 		assert.MapEqual(t, commits, map[int]int{key: 5})
 	})
 }
 
 func TestGetCommitsFromRepositoriesBy(t *testing.T) {
-	const target = "me@example.com"
+	target := []string{"me@example.com", "me@EXAMPLE.com", "you@other.com"}
 	dir, repo := initRepo(t)
-	commitAs(t, repo, target, fixedNow.AddDate(0, 0, -1))
+	for _, email := range target {
+		commitAs(t, repo, email, fixedNow.AddDate(0, 0, -1))
+	}
 
 	repos := []string{dir, t.TempDir(), dir}
-	got := getCommitsFromRepositoriesBy(target, repos, currentWindow)
+	got := getCommitsFromRepositoriesBy([]string{"ME@example.com"}, repos, currentWindow)
 
 	want := make(map[int]int, daysInLastSixMonths+1)
 	for k := 0; k <= daysInLastSixMonths; k++ {
 		want[k] = 0
 	}
-	want[1+calcOffset(fixedNow)] = 2
+	want[1+calcOffset(fixedNow)] = 4
 
 	assert.MapEqual(t, got, want)
 }
@@ -250,7 +253,7 @@ func TestStats(t *testing.T) {
 	const todayEscape = "\033[1;37;45m"
 
 	out := &bytes.Buffer{}
-	Stats("me@example.com", nil, fixedNow, 0, out)
+	Stats([]string{"me@example.com"}, nil, fixedNow, 0, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	assert.RequireEqual(t, len(lines), 8, "lines (month header + 7 weekdays)")
@@ -277,8 +280,9 @@ func TestNewWindow(t *testing.T) {
 	}
 }
 
-func TestPopulateAndGetCommitPages(t *testing.T) {
+func TestPopulateCommitPages(t *testing.T) {
 	const target = "me@example.com"
+	set := map[string]struct{}{target: {}}
 	offset := calcOffset(fixedNow)
 
 	testCases := []struct {
@@ -299,8 +303,7 @@ func TestPopulateAndGetCommitPages(t *testing.T) {
 	for _, c := range testCases {
 		t.Run(c.name, func(t *testing.T) {
 			dir, repo := initRepo(t)
-			commitWithDates(t, repo, target,
-				fixedNow.AddDate(0, 0, -c.authoredAgo), fixedNow.AddDate(0, 0, -c.committedAgo))
+			commitWithDates(t, repo, target, fixedNow.AddDate(0, 0, -c.authoredAgo), fixedNow.AddDate(0, 0, -c.committedAgo))
 
 			for back := range 3 {
 				want := map[int]int{}
@@ -308,7 +311,7 @@ func TestPopulateAndGetCommitPages(t *testing.T) {
 					want[days+offset] = 1
 				}
 				got := map[int]int{}
-				assert.NoError(t, PopulateAndGetCommit(target, dir, got, newWindow(fixedNow, back)))
+				assert.NoError(t, populateCommits(set, dir, got, newWindow(fixedNow, back)))
 				assert.MapEqual(t, got, want, "back %d", back)
 			}
 		})
@@ -317,7 +320,7 @@ func TestPopulateAndGetCommitPages(t *testing.T) {
 
 func TestStatsOlderPage(t *testing.T) {
 	out := &bytes.Buffer{}
-	Stats("me@example.com", nil, fixedNow, 1, out)
+	Stats([]string{"me@example.com"}, nil, fixedNow, 1, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	assert.RequireEqual(t, len(lines), 9, "lines (date range + month header + 7 weekdays)")
