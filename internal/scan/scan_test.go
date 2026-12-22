@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
+	"github.com/samarth-sangam/go-git-local-stats/internal/config"
 )
 
 func TestMergeRepos(t *testing.T) {
@@ -35,6 +36,7 @@ func TestMergeRepos(t *testing.T) {
 }
 
 func TestGetRepositoriesRecursively(t *testing.T) {
+	excludeFolders := config.DefaultExclude()
 	t.Run("happy path", func(t *testing.T) {
 		root := t.TempDir()
 		tempFiles := []struct {
@@ -66,123 +68,63 @@ func TestGetRepositoriesRecursively(t *testing.T) {
 		}
 
 		out := &bytes.Buffer{}
-		got, err := GetRepositoriesRecursively(root, out)
+		got, err := GetRepositoriesRecursively(root, excludeFolders, out)
 		assert.NoError(t, err)
 		assert.SliceEqual(t, got, expected)
 		assert.Equal(t, out.String(), strings.Join(expected, "\n")+"\n", "output")
 	})
 
 	t.Run("no repositories", func(t *testing.T) {
-		got, err := GetRepositoriesRecursively(t.TempDir(), io.Discard)
+		got, err := GetRepositoriesRecursively(t.TempDir(), excludeFolders, io.Discard)
 		assert.NoError(t, err)
 		assert.True(t, got != nil, "result should be non-nil")
 		assert.Equal(t, len(got), 0, "len")
 	})
 
-	t.Run("non-existent folder", func(t *testing.T) {
-		_, err := GetRepositoriesRecursively(filepath.Join(t.TempDir(), "does-not-exist"), io.Discard)
-		assert.ErrorIs(t, err, FileCannotBeAccessed)
-		assert.ErrorIs(t, err, fs.ErrNotExist)
-	})
-}
-
-func TestParseAndUpdateRepos(t *testing.T) {
-	t.Run("Missing file is created with 0600", func(t *testing.T) {
-		filePath := filepath.Join(t.TempDir(), "repos")
-		got, err := ParseFile(filePath)
-		assert.NoError(t, err)
-		assert.Equal(t, len(got), 0, "repos")
-
-		info, err := os.Stat(filePath)
-		assert.NoError(t, err, "file should be created")
-		assert.Equal(t, info.Mode().Perm(), fs.FileMode(0600), "permissions")
-	})
-
-	t.Run("Update the repos", func(t *testing.T) {
-		filePath := filepath.Join(t.TempDir(), "repos")
-		expected := []string{"/path/a", "/path/b"}
-		assert.NoError(t, UpdateReposToFile(filePath, expected))
-
-		got, err := ParseFile(filePath)
-		assert.NoError(t, err)
-		assert.SliceEqual(t, got, expected)
-	})
-
-	t.Run("Blank and whitespace lines are skipped and lines are trimmed", func(t *testing.T) {
-		filePath := filepath.Join(t.TempDir(), "repos")
-		assert.NoError(t, os.WriteFile(filePath, []byte("\n  /path/a  \n   \n/path/b\n\n"), 0600))
-
-		got, err := ParseFile(filePath)
-		assert.NoError(t, err)
-		assert.SliceEqual(t, got, []string{"/path/a", "/path/b"})
-	})
-}
-
-func TestAddRepositoriesToFile(t *testing.T) {
-	filePath := filepath.Join(t.TempDir(), "repos")
-
-	assert.NoError(t, AddRepositoriesToFile(filePath, []string{"/path/a", "/path/b"}), "first add")
-	assert.NoError(t, AddRepositoriesToFile(filePath, []string{"/path/b", "/path/c"}), "second add")
-
-	got, err := ParseFile(filePath)
-	assert.NoError(t, err)
-	assert.SliceEqual(t, got, []string{"/path/a", "/path/b", "/path/c"})
-}
-
-func TestGetDefaultFile(t *testing.T) {
-	t.Run("uses HOME", func(t *testing.T) {
-		tempHome := t.TempDir()
-		t.Setenv("HOME", tempHome)
-
-		got, err := GetDefaultFile()
-		assert.NoError(t, err)
-		assert.Equal(t, got, filepath.Join(tempHome, defaultConfigFileName))
-	})
-
-	t.Run("HOME unset", func(t *testing.T) {
-		t.Setenv("HOME", "")
-
-		_, err := GetDefaultFile()
-		assert.ErrorIs(t, err, DirCannotBeAccessed)
-	})
-}
-
-func TestFileErrors(t *testing.T) {
-	t.Run("OpenFile in missing directory", func(t *testing.T) {
-		_, err := OpenFile(filepath.Join(t.TempDir(), "missing", "repos"))
-		assert.ErrorIs(t, err, FileCannotBeCreated)
-	})
-
-	t.Run("OpenFile without permission", func(t *testing.T) {
-		if os.Geteuid() == 0 {
-			t.Skip("root ignores file permissions")
+	t.Run("exclude list", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			exclude []string
+			want    []string
+		}{
+			{"custom list replaces defaults", []string{"build"}, []string{"app", "node_modules/pkg", "vendor/lib"}},
+			{"empty list skips nothing", []string{}, []string{"app", "build/x", "node_modules/pkg", "vendor/lib"}},
+			{"nil list skips nothing", nil, []string{"app", "build/x", "node_modules/pkg", "vendor/lib"}},
+			{"matching is case-sensitive", []string{"Vendor", "BUILD"}, []string{"app", "build/x", "node_modules/pkg", "vendor/lib"}},
 		}
-		filePath := filepath.Join(t.TempDir(), "repos")
-		assert.NoError(t, os.WriteFile(filePath, nil, 0400))
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				root := t.TempDir()
+				for _, repo := range []string{"app", "build/x", "node_modules/pkg", "vendor/lib"} {
+					assert.NoError(t, os.MkdirAll(filepath.Join(root, repo, ".git"), 0755))
+				}
 
-		_, err := OpenFile(filePath)
-		assert.ErrorIs(t, err, FileCannotBeAccessed)
-		assert.ErrorIs(t, err, fs.ErrPermission)
+				got, err := GetRepositoriesRecursively(root, c.exclude, io.Discard)
+				assert.NoError(t, err)
+
+				want := make([]string, len(c.want))
+				for i, repo := range c.want {
+					want[i] = filepath.Join(root, repo)
+				}
+				assert.SliceEqual(t, got, want)
+			})
+		}
 	})
 
-	t.Run("ParseFile propagates OpenFile error", func(t *testing.T) {
-		_, err := ParseFile(filepath.Join(t.TempDir(), "missing", "repos"))
-		assert.ErrorIs(t, err, FileCannotBeCreated)
+	t.Run("root folder is scanned even if its name is excluded", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "vendor")
+		assert.NoError(t, os.MkdirAll(filepath.Join(root, "proj", ".git"), 0755))
+		assert.NoError(t, os.MkdirAll(filepath.Join(root, "inner", "vendor", "lib", ".git"), 0755))
+
+		got, err := GetRepositoriesRecursively(root, excludeFolders, io.Discard)
+		assert.NoError(t, err)
+		assert.SliceEqual(t, got, []string{filepath.Join(root, "proj")}, "nested vendor is still skipped")
 	})
 
-	t.Run("UpdateReposToFile in missing directory", func(t *testing.T) {
-		err := UpdateReposToFile(filepath.Join(t.TempDir(), "missing", "repos"), []string{"/path/a"})
-		assert.ErrorIs(t, err, FileCannotBeWritten)
-	})
-
-	t.Run("Is compares kinds by value", func(t *testing.T) {
-		err := error(&FileError{Kind: FileCannotBeRead, Path: "/p", Err: io.ErrUnexpectedEOF})
-
-		assert.ErrorIs(t, err, newFileErr("File cannot be read"), "equal kind")
-		assert.NotErrorIs(t, err, FileCannotBeWritten, "different kind")
-		assert.NotErrorIs(t, err, (*FileErr)(nil), "nil kind")
-		assert.ErrorIs(t, err, io.ErrUnexpectedEOF, "Unwrap exposes the cause")
-		assert.Equal(t, err.Error(), "File cannot be read (/p): unexpected EOF")
+	t.Run("non-existent folder", func(t *testing.T) {
+		_, err := GetRepositoriesRecursively(filepath.Join(t.TempDir(), "does-not-exist"), excludeFolders, io.Discard)
+		assert.ErrorIs(t, err, config.FileCannotBeAccessed)
+		assert.ErrorIs(t, err, fs.ErrNotExist)
 	})
 }
 
@@ -228,9 +170,9 @@ func TestCacheFolderSavesAbsolutePath(t *testing.T) {
 
 func TestRemoveFolder(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	file, err := GetDefaultFile()
+	file, err := config.GetDefaultFile()
 	assert.NoError(t, err)
-	assert.NoError(t, UpdateReposToFile(file, []string{"/git/work/api", "/git/other"}))
+	assert.NoError(t, config.Save(file, config.Config{Repositories: []string{"/git/work/api", "/git/other"}}))
 
 	assert.Error(t, RemoveFolder("/git/work", false, io.Discard))
 
@@ -248,9 +190,9 @@ func TestRemoveFolderRelativePath(t *testing.T) {
 	t.Chdir(t.TempDir())
 	repo, err := filepath.Abs("proj")
 	assert.NoError(t, err)
-	file, err := GetDefaultFile()
+	file, err := config.GetDefaultFile()
 	assert.NoError(t, err)
-	assert.NoError(t, UpdateReposToFile(file, []string{repo, "old", "/git/other"}))
+	assert.NoError(t, config.Save(file, config.Config{Repositories: []string{repo, "old", "/git/other"}}))
 
 	assert.NoError(t, RemoveFolder("proj", false, io.Discard))
 	assert.NoError(t, RemoveFolder("old", false, io.Discard))
@@ -270,4 +212,90 @@ func TestSplitRepos(t *testing.T) {
 	kept, removed = splitRepos(saved, "/git/work", "/git/work", true)
 	assert.SliceEqual(t, kept, []string{"/git/workshop"})
 	assert.SliceEqual(t, removed, []string{"/git/work", "/git/work/api"})
+}
+
+func TestCacheFolderAndRemoveKeepExclude(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	file, err := config.GetDefaultFile()
+	assert.NoError(t, err)
+	assert.NoError(t, config.Save(file, config.Config{
+		Repositories: []string{"/git/a"},
+		Exclude:      []string{"build"},
+	}))
+
+	root := t.TempDir()
+	repo := filepath.Join(root, "proj")
+	assert.NoError(t, os.MkdirAll(filepath.Join(repo, ".git"), 0755))
+
+	assert.NoError(t, CacheFolder(root, io.Discard))
+	got, err := config.Load(file)
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got.Repositories, []string{"/git/a", repo}, "after add")
+	assert.SliceEqual(t, got.Exclude, []string{"build"}, "exclude after add")
+
+	assert.NoError(t, RemoveFolder("/git/a", false, io.Discard))
+	got, err = config.Load(file)
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got.Repositories, []string{repo}, "after remove")
+	assert.SliceEqual(t, got.Exclude, []string{"build"}, "exclude after remove")
+}
+
+func TestCacheFolderMigratesLineFormat(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	file, err := config.GetDefaultFile()
+	assert.NoError(t, err)
+	assert.NoError(t, os.WriteFile(file, []byte("/git/old\n"), 0600))
+
+	root := t.TempDir()
+	repo := filepath.Join(root, "proj")
+	assert.NoError(t, os.MkdirAll(filepath.Join(repo, ".git"), 0755))
+
+	assert.NoError(t, CacheFolder(root, io.Discard))
+
+	raw, err := os.ReadFile(file)
+	assert.NoError(t, err)
+	assert.True(t, strings.HasPrefix(string(raw), "{"), "file should be JSON")
+
+	got, err := config.Load(file)
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got.Repositories, []string{"/git/old", repo})
+	assert.SliceEqual(t, got.Exclude, config.DefaultExclude())
+}
+
+func TestCacheFolderStopsOnInvalidConfig(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	file, err := config.GetDefaultFile()
+	assert.NoError(t, err)
+	invalid := `{"repositories": [`
+	assert.NoError(t, os.WriteFile(file, []byte(invalid), 0600))
+
+	out := &bytes.Buffer{}
+	err = CacheFolder(t.TempDir(), out)
+	assert.ErrorIs(t, err, config.FileIsInvalid)
+	assert.Equal(t, out.String(), "", "nothing printed before the error")
+
+	raw, err := os.ReadFile(file)
+	assert.NoError(t, err)
+	assert.Equal(t, string(raw), invalid, "file unchanged")
+}
+
+func TestCacheFolderUsesConfiguredExclude(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	file, err := config.GetDefaultFile()
+	assert.NoError(t, err)
+	assert.NoError(t, config.Save(file, config.Config{Exclude: []string{"build"}}))
+
+	root := t.TempDir()
+	for _, repo := range []string{"app", "build/x", "node_modules/y"} {
+		assert.NoError(t, os.MkdirAll(filepath.Join(root, repo, ".git"), 0755))
+	}
+
+	assert.NoError(t, CacheFolder(root, io.Discard))
+
+	got, err := GetConfiguredRepos()
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got, []string{
+		filepath.Join(root, "app"),
+		filepath.Join(root, "node_modules", "y"),
+	})
 }
