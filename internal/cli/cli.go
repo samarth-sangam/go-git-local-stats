@@ -64,7 +64,7 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	flags := flag.NewFlagSet("go-git-local-stats", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	flags.StringVar(&opts.Folder, "add", "", "add a new folder to scan the git repositories")
-	flags.StringVar(&opts.Email, "email", "", "the author email to report on (default: your global Git user.email)")
+	flags.StringVar(&opts.Email, "email", "", "the only author email to report on (default: your global Git user.email plus saved emails)")
 	flags.BoolVar(&opts.ShowVersion, "version", false, "print the version and exit")
 	flags.IntVar(&opts.Back, "back", 0, "go back this many 6-month periods, 0 to 20 (1 shows 12 to 6 months ago)")
 	flags.StringVar(&opts.Remove, "remove", "", "remove the saved repository at this path (nothing on disk is deleted)")
