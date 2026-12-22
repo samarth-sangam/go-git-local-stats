@@ -9,7 +9,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -69,6 +71,66 @@ func (err *FileError) Is(target error) bool {
 type Config struct {
 	Repositories []string `json:"repositories"`
 	Exclude      []string `json:"exclude"`
+	Emails       []string `json:"emails"`
+}
+
+func (c Config) validateExclude() error {
+	for _, name := range c.Exclude {
+		if strings.ContainsAny(name, `/\`) {
+			return fmt.Errorf("exclude entry %q must be a folder name, not a path", name)
+		}
+		if name == "." || name == ".." {
+			return fmt.Errorf("exclude entry %q is not a folder name", name)
+		}
+	}
+	return nil
+}
+
+func validateEmail(email string) error {
+	if strings.ContainsFunc(email, unicode.IsSpace) {
+		return fmt.Errorf("email entry %q must not contain spaces", email)
+	}
+
+	local, domain, found := strings.Cut(email, "@")
+	if !found || local == "" || domain == "" || strings.Contains(domain, "@") {
+		return fmt.Errorf("email entry %q is not an email address", email)
+	}
+
+	return nil
+}
+
+func (c Config) validateEmails() error {
+	for _, email := range c.Emails {
+		if err := validateEmail(email); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Config) AddEmail(email string) (bool, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if err := validateEmail(email); err != nil {
+		return false, err
+	}
+
+	for _, e := range c.Emails {
+		if strings.EqualFold(e, email) {
+			return false, nil
+		}
+	}
+
+	c.Emails = append(c.Emails, email)
+	return true, nil
+}
+
+func (c *Config) RemoveEmail(email string) bool {
+	email = strings.ToLower(strings.TrimSpace(email))
+	before := len(c.Emails)
+	c.Emails = slices.DeleteFunc(c.Emails, func(e string) bool {
+		return strings.EqualFold(e, email)
+	})
+	return len(c.Emails) < before
 }
 
 func DefaultExclude() []string {
@@ -76,7 +138,7 @@ func DefaultExclude() []string {
 }
 
 func Default() Config {
-	return Config{Repositories: []string{}, Exclude: DefaultExclude()}
+	return Config{Repositories: []string{}, Exclude: DefaultExclude(), Emails: []string{}}
 }
 
 func isJson(data []byte) bool {
@@ -110,6 +172,27 @@ func clean(items []string) []string {
 	return out
 }
 
+func cleanEmails(emails []string) []string {
+	out := make([]string, 0, len(emails))
+	seen := make(map[string]struct{}, len(emails))
+	for _, email := range emails {
+		email = strings.TrimSpace(email)
+		email = strings.ToLower(email)
+		if email == "" {
+			continue
+		}
+
+		if _, ok := seen[email]; ok {
+			continue
+		}
+
+		seen[email] = struct{}{}
+		out = append(out, email)
+	}
+
+	return out
+}
+
 func saveAndReturn(filePath string, config Config) (Config, error) {
 	if err := Save(filePath, config); err != nil {
 		return Config{}, err
@@ -127,6 +210,10 @@ func Save(filePath string, config Config) error {
 		config.Exclude = []string{}
 	}
 
+	if config.Emails == nil {
+		config.Emails = []string{}
+	}
+
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
 	encoder.SetEscapeHTML(false)
@@ -139,18 +226,6 @@ func Save(filePath string, config Config) error {
 		return &FileError{Kind: FileCannotBeWritten, Path: filePath, Err: err}
 	}
 
-	return nil
-}
-
-func validateExclude(names []string) error {
-	for _, name := range names {
-		if strings.ContainsAny(name, `/\`) {
-			return fmt.Errorf("exclude entry %q must be a folder name, not a path", name)
-		}
-		if name == "." || name == ".." {
-			return fmt.Errorf("exclude entry %q is not a folder name", name)
-		}
-	}
 	return nil
 }
 
@@ -171,7 +246,16 @@ func decode(data []byte) (Config, error) {
 		cfg.Exclude = DefaultExclude()
 	} else {
 		cfg.Exclude = clean(cfg.Exclude)
-		if err := validateExclude(cfg.Exclude); err != nil {
+		if err := cfg.validateExclude(); err != nil {
+			return Config{}, err
+		}
+	}
+
+	if cfg.Emails == nil {
+		cfg.Emails = []string{}
+	} else {
+		cfg.Emails = cleanEmails(cfg.Emails)
+		if err := cfg.validateEmails(); err != nil {
 			return Config{}, err
 		}
 	}
@@ -199,6 +283,7 @@ func Load(filePath string) (Config, error) {
 		config := Config{
 			Repositories: clean(strings.Split(string(data), "\n")),
 			Exclude:      DefaultExclude(),
+			Emails:       []string{},
 		}
 
 		return saveAndReturn(filePath, config)
