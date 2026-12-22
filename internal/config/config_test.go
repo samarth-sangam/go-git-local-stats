@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -27,20 +28,25 @@ func readFile(t *testing.T, filePath string) string {
 
 func TestSaveAndLoad(t *testing.T) {
 	filePath := filepath.Join(t.TempDir(), "config")
-	want := Config{Repositories: []string{"/a & b", "/c"}, Exclude: []string{"build"}}
+	want := Config{
+		Repositories: []string{"/a & b", "/c"},
+		Exclude:      []string{"build"},
+		Emails:       []string{"me@example.com", "work@corp.com"},
+	}
 
 	assert.NoError(t, Save(filePath, want))
 	got, err := Load(filePath)
 	assert.NoError(t, err)
 	assert.SliceEqual(t, got.Repositories, want.Repositories)
 	assert.SliceEqual(t, got.Exclude, want.Exclude)
+	assert.SliceEqual(t, got.Emails, want.Emails)
 	assert.Contains(t, readFile(t, filePath), `"/a & b"`, "& is not escaped")
 }
 
 func TestSaveWritesEmptyListsNotNull(t *testing.T) {
 	filePath := filepath.Join(t.TempDir(), "config")
 	assert.NoError(t, Save(filePath, Config{}))
-	assert.Equal(t, readFile(t, filePath), "{\n  \"repositories\": [],\n  \"exclude\": []\n}\n")
+	assert.Equal(t, readFile(t, filePath), "{\n  \"repositories\": [],\n  \"exclude\": [],\n  \"emails\": []\n}\n")
 }
 
 func TestLoadCreatesDefaults(t *testing.T) {
@@ -201,4 +207,136 @@ func TestLoadNamesTheInvalidExcludeEntry(t *testing.T) {
 	_, err := Load(writeFile(t, `{"exclude": ["build", " src/build "]}`))
 	assert.ErrorIs(t, err, FileIsInvalid)
 	assert.Contains(t, err.Error(), `exclude entry "src/build" must be a folder name, not a path`)
+}
+
+func TestLoadNamesTheInvalidEmailEntry(t *testing.T) {
+	_, err := Load(writeFile(t, `{"emails": ["me@x.com", " Not-An-Email "]}`))
+	assert.ErrorIs(t, err, FileIsInvalid)
+	assert.Contains(t, err.Error(), `email entry "not-an-email" is not an email address`)
+}
+
+func TestValidateEmail(t *testing.T) {
+	testCases := []struct {
+		email   string
+		wantErr string
+	}{
+		{"me@example.com", ""},
+		{"first.last+tag@sub.example.co", ""},
+		{"me", "is not an email address"},
+		{"@example.com", "is not an email address"},
+		{"me@", "is not an email address"},
+		{"a@b@c", "is not an email address"},
+		{"", "is not an email address"},
+		{"me @example.com", "must not contain spaces"},
+		{"me@exa\tmple.com", "must not contain spaces"},
+	}
+
+	for _, c := range testCases {
+		t.Run(fmt.Sprintf("%q", c.email), func(t *testing.T) {
+			err := validateEmail(c.email)
+			if c.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.Error(t, err)
+			assert.Contains(t, err.Error(), c.wantErr)
+		})
+	}
+}
+
+func TestLoadEmails(t *testing.T) {
+	testCases := []struct {
+		name    string
+		content string
+		want    []string
+	}{
+		{"missing key", `{"repositories": []}`, []string{}},
+		{"empty list", `{"emails": []}`, []string{}},
+		{"trims and lowercases", `{"emails": ["  John.Doe@Example.com "]}`, []string{"john.doe@example.com"}},
+		{"drops duplicates ignoring case", `{"emails": ["me@x.com", "ME@X.COM", "Me@x.com"]}`, []string{"me@x.com"}},
+		{"drops blanks", `{"emails": ["", "   ", "me@x.com"]}`, []string{"me@x.com"}},
+		{"keeps order", `{"emails": ["b@x.com", "a@x.com"]}`, []string{"b@x.com", "a@x.com"}},
+	}
+
+	for _, c := range testCases {
+		t.Run(c.name, func(t *testing.T) {
+			filePath := writeFile(t, c.content)
+
+			got, err := Load(filePath)
+			assert.NoError(t, err)
+			assert.True(t, got.Emails != nil, "emails is never nil")
+			assert.SliceEqual(t, got.Emails, c.want)
+			assert.Equal(t, readFile(t, filePath), c.content, "Load does not rewrite the file")
+		})
+	}
+}
+
+func TestLoadMigratesLineFormatWithEmptyEmails(t *testing.T) {
+	filePath := writeFile(t, "/git/a\n/git/b\n")
+
+	got, err := Load(filePath)
+	assert.NoError(t, err)
+	assert.True(t, got.Emails != nil, "emails is never nil")
+	assert.Contains(t, readFile(t, filePath), `"emails": []`)
+}
+
+func TestConfigAddEmail(t *testing.T) {
+	t.Run("adds trimmed and lowercased", func(t *testing.T) {
+		var cfg Config
+		added, err := cfg.AddEmail("  John.Doe@Example.com ")
+		assert.NoError(t, err)
+		assert.True(t, added, "added")
+		assert.SliceEqual(t, cfg.Emails, []string{"john.doe@example.com"})
+	})
+
+	t.Run("duplicate in another case is not added", func(t *testing.T) {
+		cfg := Config{Emails: []string{"me@x.com"}}
+		added, err := cfg.AddEmail("ME@X.com")
+		assert.NoError(t, err)
+		assert.True(t, !added, "not added")
+		assert.SliceEqual(t, cfg.Emails, []string{"me@x.com"})
+	})
+
+	t.Run("appends after existing", func(t *testing.T) {
+		cfg := Config{Emails: []string{"a@x.com"}}
+		added, err := cfg.AddEmail("b@x.com")
+		assert.NoError(t, err)
+		assert.True(t, added, "added")
+		assert.SliceEqual(t, cfg.Emails, []string{"a@x.com", "b@x.com"})
+	})
+
+	t.Run("invalid is rejected and nothing changes", func(t *testing.T) {
+		cfg := Config{Emails: []string{"a@x.com"}}
+		added, err := cfg.AddEmail("not-an-email")
+		assert.Error(t, err)
+		assert.True(t, !added, "not added")
+		assert.SliceEqual(t, cfg.Emails, []string{"a@x.com"})
+	})
+}
+
+func TestConfigRemoveEmail(t *testing.T) {
+	t.Run("removes a match in another case", func(t *testing.T) {
+		cfg := Config{Emails: []string{"a@x.com", "b@x.com", "c@x.com"}}
+		assert.True(t, cfg.RemoveEmail(" A@X.COM "), "removed")
+		assert.SliceEqual(t, cfg.Emails, []string{"b@x.com", "c@x.com"})
+	})
+
+	t.Run("no match changes nothing", func(t *testing.T) {
+		cfg := Config{Emails: []string{"a@x.com"}}
+		assert.True(t, !cfg.RemoveEmail("z@x.com"), "nothing removed")
+		assert.SliceEqual(t, cfg.Emails, []string{"a@x.com"})
+	})
+
+	t.Run("empty list", func(t *testing.T) {
+		var cfg Config
+		assert.True(t, !cfg.RemoveEmail("a@x.com"), "nothing removed")
+	})
+
+	t.Run("saved file has no blank entry", func(t *testing.T) {
+		filePath := filepath.Join(t.TempDir(), "config")
+		cfg := Config{Emails: []string{"a@x.com", "b@x.com"}}
+		cfg.RemoveEmail("a@x.com")
+		assert.NoError(t, Save(filePath, cfg))
+		assert.Contains(t, readFile(t, filePath), "\"emails\": [\n    \"b@x.com\"\n  ]")
+	})
 }

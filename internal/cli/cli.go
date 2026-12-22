@@ -16,6 +16,8 @@ type Options struct {
 	Back            int
 	Remove          string
 	RemoveRecursive string
+	AddEmail        string
+	RemoveEmail     string
 }
 
 func (o Options) Validate() error {
@@ -24,14 +26,18 @@ func (o Options) Validate() error {
 	}
 
 	actions := 0
-	for _, path := range []string{o.Folder, o.Remove, o.RemoveRecursive} {
-		if path != "" {
+	for _, action := range []string{o.Folder, o.Remove, o.RemoveRecursive, o.AddEmail, o.RemoveEmail} {
+		if action != "" {
 			actions++
 		}
 	}
 
 	if actions > 1 {
-		return fmt.Errorf("use only one of -add, -remove and -remove-recursive")
+		return fmt.Errorf("use only one of -add, -remove, -remove-recursive, -add-email and -remove-email")
+	}
+
+	if o.Email != "" && (o.RemoveEmail != "" || o.AddEmail != "") {
+		return fmt.Errorf("-email cannot be used with -add-email or -remove-email")
 	}
 
 	return nil
@@ -58,11 +64,13 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	flags := flag.NewFlagSet("go-git-local-stats", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	flags.StringVar(&opts.Folder, "add", "", "add a new folder to scan the git repositories")
-	flags.StringVar(&opts.Email, "email", "", "the author email to report on (default: your global Git user.email)")
+	flags.StringVar(&opts.Email, "email", "", "the only author email to report on (default: your global Git user.email plus saved emails)")
 	flags.BoolVar(&opts.ShowVersion, "version", false, "print the version and exit")
 	flags.IntVar(&opts.Back, "back", 0, "go back this many 6-month periods, 0 to 20 (1 shows 12 to 6 months ago)")
 	flags.StringVar(&opts.Remove, "remove", "", "remove the saved repository at this path (nothing on disk is deleted)")
 	flags.StringVar(&opts.RemoveRecursive, "remove-recursive", "", "remove the saved repositories at and beneath this path (nothing on disk is deleted)")
+	flags.StringVar(&opts.AddEmail, "add-email", "", "save an extra author email to count (case is ignored)")
+	flags.StringVar(&opts.RemoveEmail, "remove-email", "", "remove a saved author email")
 	flags.Usage = func() {
 		fmt.Fprintf(errOut, "Usage: go-git-local-stats [options]\n\n")
 		flags.PrintDefaults()
@@ -96,6 +104,8 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 		*p.value = expanded
 	}
 	opts.Email = strings.TrimSpace(opts.Email)
+	opts.AddEmail = strings.TrimSpace(opts.AddEmail)
+	opts.RemoveEmail = strings.TrimSpace(opts.RemoveEmail)
 
 	if err := opts.Validate(); err != nil {
 		fmt.Fprintln(errOut, err)

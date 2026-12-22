@@ -2,12 +2,36 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
+	"github.com/samarth-sangam/go-git-local-stats/internal/config"
+	"github.com/samarth-sangam/go-git-local-stats/internal/gitconfig"
 )
+
+// isolate gives the test its own HOME and global git config. It returns
+// the path of the tool's config file inside that HOME.
+func isolate(t *testing.T, globalConfig string) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	gitConfig := filepath.Join(t.TempDir(), "gitconfig")
+	assert.NoError(t, os.WriteFile(gitConfig, []byte(globalConfig), 0600))
+	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
+	t.Chdir(t.TempDir())
+
+	return filepath.Join(home, ".go-git-local-stats")
+}
+
+const globalEmailConfig = "[user]\n\temail = Global@Example.com\n"
 
 func TestRunVersion(t *testing.T) {
 	out := &bytes.Buffer{}
@@ -50,4 +74,117 @@ func TestRunRemove(t *testing.T) {
 
 	code = run([]string{"-remove", "/git/other"}, out, errOut)
 	assert.Equal(t, code, 0)
+}
+
+func TestAuthorEmails(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		globalConfig string
+		flag         string
+		saved        []string
+		want         []string
+	}{
+		{"flag wins over global and saved", globalEmailConfig, "me@x.com", []string{"a@x.com"}, []string{"me@x.com"}},
+		{"flag skips an unreadable global config", "[user\n", "me@x.com", nil, []string{"me@x.com"}},
+		{"global first, then saved", globalEmailConfig, "", []string{"a@x.com", "b@x.com"}, []string{"Global@Example.com", "a@x.com", "b@x.com"}},
+		{"global only", globalEmailConfig, "", []string{}, []string{"Global@Example.com"}},
+		{"no global, saved only", "", "", []string{"a@x.com"}, []string{"a@x.com"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			isolate(t, c.globalConfig)
+
+			got, err := authorEmails(c.flag, c.saved)
+			assert.NoError(t, err)
+			assert.SliceEqual(t, got, c.want)
+		})
+	}
+
+	t.Run("no global and nothing saved", func(t *testing.T) {
+		isolate(t, "")
+
+		_, err := authorEmails("", []string{})
+		assert.ErrorIs(t, err, gitconfig.EmailNotConfigured)
+		assert.Contains(t, err.Error(), "pass -email or save one with -add-email")
+	})
+
+	t.Run("invalid global config is reported even with saved emails", func(t *testing.T) {
+		isolate(t, "[user\n")
+
+		_, err := authorEmails("", []string{"a@x.com"})
+		assert.Error(t, err)
+		assert.NotErrorIs(t, err, gitconfig.EmailNotConfigured)
+	})
+}
+
+func TestRunAddRemoveEmail(t *testing.T) {
+	configFile := isolate(t, "")
+	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+
+	assert.Equal(t, run([]string{"-add-email", " Me@X.com "}, out, errOut), 0)
+	assert.Contains(t, out.String(), "Added email: me@x.com\n")
+
+	out.Reset()
+	assert.Equal(t, run([]string{"-add-email", "ME@x.com"}, out, errOut), 0)
+	assert.Contains(t, out.String(), "Email already saved: me@x.com\n")
+
+	cfg, err := config.Load(configFile)
+	assert.NoError(t, err)
+	assert.SliceEqual(t, cfg.Emails, []string{"me@x.com"})
+
+	out.Reset()
+	assert.Equal(t, run([]string{"-remove-email", "me@X.COM"}, out, errOut), 0)
+	assert.Contains(t, out.String(), "Removed email: me@x.com\n")
+
+	assert.Equal(t, run([]string{"-remove-email", "me@x.com"}, out, errOut), 1)
+	assert.Contains(t, errOut.String(), "No saved email matches (me@x.com)")
+}
+
+func TestRunAddEmailErrors(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-add-email", "not-an-email"}, "is not an email address"},
+		{[]string{"-email", "me@x.com", "-add-email", "a@x.com"}, "-email cannot be used with -add-email or -remove-email"},
+	} {
+		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
+			isolate(t, "")
+			errOut := &bytes.Buffer{}
+
+			assert.Equal(t, run(c.args, io.Discard, errOut), 1, "%v", c.args)
+			assert.Contains(t, errOut.String(), c.want)
+		})
+	}
+}
+
+func TestRunUsesSavedEmailsWithoutGlobal(t *testing.T) {
+	configFile := isolate(t, "")
+
+	dir := t.TempDir()
+	repo, err := git.PlainInit(dir, false)
+	assert.NoError(t, err)
+	wt, err := repo.Worktree()
+	assert.NoError(t, err)
+	sig := &object.Signature{Name: "me", Email: "Me@Work.com", When: time.Now()}
+	_, err = wt.Commit("c", &git.CommitOptions{Author: sig, Committer: sig, AllowEmptyCommits: true})
+	assert.NoError(t, err)
+
+	assert.NoError(t, config.Save(configFile, config.Config{
+		Repositories: []string{dir},
+		Emails:       []string{"me@work.com"},
+	}))
+
+	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+	assert.Equal(t, run(nil, out, errOut), 0)
+	assert.Equal(t, errOut.String(), "")
+	// Today's cell (magenta) shows 1: matched despite the different case.
+	assert.Contains(t, out.String(), "\033[1;37;45m  1 ")
+}
+
+func TestRunNeedsAnEmail(t *testing.T) {
+	isolate(t, "")
+	errOut := &bytes.Buffer{}
+
+	assert.Equal(t, run(nil, io.Discard, errOut), 1)
+	assert.Contains(t, errOut.String(), "pass -email or save one with -add-email")
 }

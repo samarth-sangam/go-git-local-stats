@@ -9,7 +9,6 @@ commits by day. Repositories are added once and stored for later use.
 ## Features
 
 - Displays a GitHub-style, terminal-based contribution heatmap
-- Filters commits by author email, defaulting to your global Git email
 - Aggregates commits from multiple local repositories
 - Recursively discovers Git repositories
 - Prevents duplicate repository entries
@@ -17,6 +16,8 @@ commits by day. Repositories are added once and stored for later use.
 - Removes saved repositories individually or by folder
 - Stores repositories and settings in `~/.go-git-local-stats` as JSON
 - Skips configurable folder names, `node_modules` and `vendor` by default
+- Filters commits by author email, ignoring case, defaulting to your global Git email
+- Combines commits from several author emails you save
 
 ## Requirements
 
@@ -104,8 +105,7 @@ Run the tool with no options to see your own commits:
 go run .
 ```
 
-This uses the email in your global Git configuration. An email configured for
-a single repository is ignored. To check or set the global email:
+This uses the email in your global Git configuration, plus any emails saved with -add-email. An email configured for a single repository is ignored. To check or set the global email:
 
 ```sh
 git config --global user.email
@@ -118,9 +118,16 @@ To report on a different author, pass `-email`:
 go run . -email someone@example.com
 ```
 
-If `-email` is not given, a global email must be configured. Emails set through
- `[include]` or `[includeIf]` in your Git configuration are not read, so pass
- `-email` in that case.
+Emails are matched ignoring case, so `John.Doe@example.com` and
+`john.doe@example.com` count as the same author. This matters when tools record
+your address differently, for example the GitHub CLI or web UI and your local
+`git` configuration.
+
+If `-email` is not given, the tool counts your global email together with any
+emails saved with `-add-email` (see [Author emails](#author-emails)). If no
+global email is configured, the saved emails are used on their own; if there are
+none, pass `-email`. Emails set through `[include]` or `[includeIf]` in your Git
+configuration are not read.
 
 To see older commits, pass `-back` with the number of six-month periods to go
 back, from 0 (the default) to 20:
@@ -132,6 +139,21 @@ go run . -back 2   # 18 to 12 months ago
 
 Each period is 26 weeks, and neighbouring periods overlap by two days. Older
 periods print their date range above the heatmap.
+
+## Author emails
+
+If you commit under more than one address, such as work and personal, save
+the extras so they are counted together with your global email:
+
+```sh
+go run . -add-email you@work.example.com
+go run . -remove-email you@work.example.com
+```
+
+Saved emails are stored in lowercase, and adding one that is already saved in
+any case does nothing. Removing one ignores case too. Passing `-email` reports
+on that address only and ignores saved emails, so you can still look at someone
+else's commits.
 
 ## Heatmap colors
 
@@ -166,6 +188,9 @@ The file is created on first run and looks like this:
   "exclude": [
     "node_modules",
     "vendor"
+  ],
+  "emails": [
+    "you@work.example.com"
   ]
 }
 ```
@@ -181,6 +206,11 @@ exactly, including case, and cannot contain `/` or `\`. If the key is missing,
 `node_modules` and `vendor` are used; set it to `[]` to skip nothing. The folder
 you pass to `-add` is always scanned, even if its name is in the list.
 Repositories that are already saved are not removed when you add a name here.
+
+`emails` lists extra author emails to count alongside your global email. It is
+optional; files without it work as before. Entries are stored in lowercase,
+duplicates are removed, and each must be one address with no spaces, for
+example `name@example.com`.
 
 ## Testing
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"flag"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -85,19 +86,109 @@ func TestParseOptionsRemove(t *testing.T) {
 	opts, err = ParseOptions([]string{"-remove-recursive", "~/git"}, &bytes.Buffer{})
 	assert.NoError(t, err)
 	assert.Equal(t, opts.RemoveRecursive, filepath.Join(home, "git"))
+
+	opts, err = ParseOptions([]string{"-add-email", "a@example.com"}, &bytes.Buffer{})
+	assert.NoError(t, err)
+	assert.Equal(t, opts.AddEmail, "a@example.com")
+
+	opts, err = ParseOptions([]string{"-remove-email", "b@example.com"}, &bytes.Buffer{})
+	assert.NoError(t, err)
+	assert.Equal(t, opts.RemoveEmail, "b@example.com")
 }
 
 func TestParseOptionsRejectsMultipleActions(t *testing.T) {
-	for _, args := range [][]string{
-		{"-add", "a", "-remove", "b"},
-		{"-add", "a", "-remove-recursive", "b"},
-		{"-remove", "a", "-remove-recursive", "b"},
+	const multiple = "use only one of -add, -remove, -remove-recursive, -add-email and -remove-email\n"
+	const withEmail = "-email cannot be used with -add-email or -remove-email\n"
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-add", "a", "-remove", "b"}, multiple},
+		{[]string{"-add", "a", "-remove-recursive", "b"}, multiple},
+		{[]string{"-remove", "a", "-remove-recursive", "b"}, multiple},
+		{[]string{"-add-email", "a@example.com", "-remove-email", "b@example.com"}, multiple},
+		{[]string{"-email", "me@example.com", "-add-email", "a@example.com"}, withEmail},
+		{[]string{"-email", "me@example.com", "-remove-email", "b@example.com"}, withEmail},
+		{[]string{"-add", "a", "-add-email", "a@example.com"}, multiple},
+		{[]string{"-remove", "a", "-add-email", "a@example.com"}, multiple},
+		{[]string{"-remove-recursive", "a", "-remove-email", "b@example.com"}, multiple},
+		{[]string{"-add", "a", "-remove-email", "b@example.com"}, multiple},
+		{[]string{"-add", "a", "-remove", "b", "-add-email", "c@example.com"}, multiple},
+		{[]string{"-email", "me@example.com", "-add-email", "a@example.com", "-remove-email", "b@example.com"}, multiple},
 	} {
 		errOut := &bytes.Buffer{}
 
-		_, err := ParseOptions(args, errOut)
+		_, err := ParseOptions(c.args, errOut)
 
-		assert.Error(t, err, "%v", args)
-		assert.Equal(t, errOut.String(), "use only one of -add, -remove and -remove-recursive\n")
+		assert.Error(t, err, "%v", c.args)
+		assert.Equal(t, errOut.String(), c.want)
 	}
+}
+
+func TestParseOptionsEmailActions(t *testing.T) {
+	opts, err := ParseOptions([]string{"-add-email", "  Me@Example.com  "}, &bytes.Buffer{})
+	assert.NoError(t, err)
+	assert.Equal(t, opts.AddEmail, "Me@Example.com", "trimmed, case kept")
+
+	opts, err = ParseOptions([]string{"-remove-email", " Me@Example.com "}, &bytes.Buffer{})
+	assert.NoError(t, err)
+	assert.Equal(t, opts.RemoveEmail, "Me@Example.com", "trimmed, case kept")
+
+	opts, err = ParseOptions([]string{"-add-email", "me@example.com", "-back", "1"}, &bytes.Buffer{})
+	assert.NoError(t, err, "-back is not an action")
+	assert.Equal(t, opts.AddEmail, "me@example.com")
+}
+
+func TestParseOptionsBlankEmailActionIsNoAction(t *testing.T) {
+	for _, args := range [][]string{
+		{"-add-email", ""},
+		{"-add-email", "   "},
+		{"-remove-email", "   "},
+		{"-email", "me@example.com", "-add-email", "  "},
+	} {
+		opts, err := ParseOptions(args, &bytes.Buffer{})
+		assert.NoError(t, err, "%v", args)
+		assert.Equal(t, opts.AddEmail, "", "%v", args)
+		assert.Equal(t, opts.RemoveEmail, "", "%v", args)
+	}
+}
+
+func TestOptionsValidateEmailActions(t *testing.T) {
+	const multiple = "use only one of -add, -remove, -remove-recursive, -add-email and -remove-email"
+	const withEmail = "-email cannot be used with -add-email or -remove-email"
+
+	for _, c := range []struct {
+		name string
+		opts Options
+		want string
+	}{
+		{"add-email alone", Options{AddEmail: "a@x.com"}, ""},
+		{"remove-email alone", Options{RemoveEmail: "a@x.com"}, ""},
+		{"email alone", Options{Email: "me@x.com"}, ""},
+		{"email with add", Options{Email: "me@x.com", Folder: "/git"}, ""},
+		{"add-email and remove-email", Options{AddEmail: "a@x.com", RemoveEmail: "b@x.com"}, multiple},
+		{"add-email and add", Options{AddEmail: "a@x.com", Folder: "/git"}, multiple},
+		{"email with add-email", Options{Email: "me@x.com", AddEmail: "a@x.com"}, withEmail},
+		{"email with remove-email", Options{Email: "me@x.com", RemoveEmail: "a@x.com"}, withEmail},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := c.opts.Validate()
+			if c.want == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.Error(t, err)
+			if err != nil {
+				assert.Equal(t, err.Error(), c.want)
+			}
+		})
+	}
+}
+
+func TestParseOptionsHelpListsEmailFlags(t *testing.T) {
+	errOut := &bytes.Buffer{}
+	_, err := ParseOptions([]string{"-h"}, errOut)
+	assert.ErrorIs(t, err, flag.ErrHelp)
+	assert.Contains(t, errOut.String(), "-add-email")
+	assert.Contains(t, errOut.String(), "-remove-email")
 }

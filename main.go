@@ -1,13 +1,17 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/cli"
+	"github.com/samarth-sangam/go-git-local-stats/internal/config"
+	"github.com/samarth-sangam/go-git-local-stats/internal/emails"
 	"github.com/samarth-sangam/go-git-local-stats/internal/gitconfig"
 	"github.com/samarth-sangam/go-git-local-stats/internal/scan"
 	"github.com/samarth-sangam/go-git-local-stats/internal/stat"
@@ -18,6 +22,25 @@ var (
 	commit  = "none"
 	date    = "unknown"
 )
+
+func authorEmails(flagEmail string, saved []string) ([]string, error) {
+	if flagEmail != "" {
+		return []string{flagEmail}, nil
+	}
+
+	email, err := gitconfig.GitEmail()
+	if err != nil {
+		if errors.Is(err, gitconfig.EmailNotConfigured) {
+			if len(saved) > 0 {
+				return slices.Clone(saved), nil
+			}
+			return nil, fmt.Errorf("%w; pass -email or save one with -add-email", err)
+		}
+		return nil, err
+	}
+
+	return append([]string{email}, saved...), nil
+}
 
 func run(args []string, out, errOut io.Writer) int {
 	opts, err := cli.ParseOptions(args, errOut)
@@ -57,21 +80,41 @@ func run(args []string, out, errOut io.Writer) int {
 		return 0
 	}
 
-	repos, err := scan.GetConfiguredRepos()
+	if opts.AddEmail != "" {
+		if err := emails.AddEmail(opts.AddEmail, out); err != nil {
+			fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+
+	if opts.RemoveEmail != "" {
+		if err := emails.RemoveEmail(opts.RemoveEmail, out); err != nil {
+			fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+
+	filePath, err := config.GetDefaultFile()
 	if err != nil {
 		fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
 		return 1
 	}
 
-	email := opts.Email
-	if email == "" {
-		email, err = gitconfig.GitEmail()
-		if err != nil {
-			fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
-			return 1
-		}
+	cfg, err := config.Load(filePath)
+	if err != nil {
+		fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
+		return 1
 	}
-	stat.Stats(email, repos, time.Now(), opts.Back, out)
+
+	authors, err := authorEmails(opts.Email, cfg.Emails)
+	if err != nil {
+		fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
+		return 1
+	}
+
+	stat.Stats(authors, cfg.Repositories, time.Now(), opts.Back, out)
 	return 0
 }
 

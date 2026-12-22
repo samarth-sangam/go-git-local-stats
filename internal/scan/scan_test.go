@@ -13,6 +13,15 @@ import (
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
 )
 
+func savedConfig(t *testing.T) config.Config {
+	t.Helper()
+	file, err := config.GetDefaultFile()
+	assert.NoError(t, err)
+	cfg, err := config.Load(file)
+	assert.NoError(t, err)
+	return cfg
+}
+
 func TestMergeRepos(t *testing.T) {
 	testCases := []struct {
 		name     string
@@ -128,7 +137,7 @@ func TestGetRepositoriesRecursively(t *testing.T) {
 	})
 }
 
-func TestCacheFolderAndGetConfiguredRepos(t *testing.T) {
+func TestCacheFolder(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
 	root := t.TempDir()
@@ -142,9 +151,7 @@ func TestCacheFolderAndGetConfiguredRepos(t *testing.T) {
 
 	assert.NoError(t, CacheFolder(root, io.Discard), "second CacheFolder")
 
-	got, err := GetConfiguredRepos()
-	assert.NoError(t, err)
-	assert.SliceEqual(t, got, []string{repo})
+	assert.SliceEqual(t, savedConfig(t).Repositories, []string{repo})
 }
 
 func TestCacheFolderSavesAbsolutePath(t *testing.T) {
@@ -163,9 +170,7 @@ func TestCacheFolderSavesAbsolutePath(t *testing.T) {
 
 	assert.NoError(t, CacheFolder(root, io.Discard), "second CacheFolder")
 
-	got, err := GetConfiguredRepos()
-	assert.NoError(t, err)
-	assert.SliceEqual(t, got, []string{repo})
+	assert.SliceEqual(t, savedConfig(t).Repositories, []string{repo})
 }
 
 func TestRemoveFolder(t *testing.T) {
@@ -180,9 +185,7 @@ func TestRemoveFolder(t *testing.T) {
 	assert.NoError(t, RemoveFolder("/git/work", true, out))
 	assert.Contains(t, out.String(), "Successfully removed 1")
 
-	got, err := GetConfiguredRepos()
-	assert.NoError(t, err)
-	assert.SliceEqual(t, got, []string{"/git/other"})
+	assert.SliceEqual(t, savedConfig(t).Repositories, []string{"/git/other"})
 }
 
 func TestRemoveFolderRelativePath(t *testing.T) {
@@ -197,9 +200,7 @@ func TestRemoveFolderRelativePath(t *testing.T) {
 	assert.NoError(t, RemoveFolder("proj", false, io.Discard))
 	assert.NoError(t, RemoveFolder("old", false, io.Discard))
 
-	got, err := GetConfiguredRepos()
-	assert.NoError(t, err)
-	assert.SliceEqual(t, got, []string{"/git/other"})
+	assert.SliceEqual(t, savedConfig(t).Repositories, []string{"/git/other"})
 }
 
 func TestSplitRepos(t *testing.T) {
@@ -292,9 +293,7 @@ func TestCacheFolderUsesConfiguredExclude(t *testing.T) {
 
 	assert.NoError(t, CacheFolder(root, io.Discard))
 
-	got, err := GetConfiguredRepos()
-	assert.NoError(t, err)
-	assert.SliceEqual(t, got, []string{
+	assert.SliceEqual(t, savedConfig(t).Repositories, []string{
 		filepath.Join(root, "app"),
 		filepath.Join(root, "node_modules", "y"),
 	})
