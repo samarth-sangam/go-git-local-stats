@@ -12,11 +12,11 @@ commits by day. Repositories are added once and stored for later use.
 - Filters commits by author email, defaulting to your global Git email
 - Aggregates commits from multiple local repositories
 - Recursively discovers Git repositories
-- Caches repository paths in `~/.go-git-local-stats`
-- Skips `node_modules` and `vendor` directories
 - Prevents duplicate repository entries
 - Pages back through older history in six-month steps
 - Removes saved repositories individually or by folder
+- Stores repositories and settings in `~/.go-git-local-stats` as JSON
+- Skips configurable folder names, `node_modules` and `vendor` by default
 
 ## Requirements
 
@@ -76,8 +76,8 @@ For a built executable:
 ```
 
 The tool detects directories containing `.git` and prints each repository it
-finds. Repository paths are saved in `~/.go-git-local-stats`, with one path per
-line. Existing entries are retained, and duplicates are removed.
+finds. Repository paths are added to `~/.go-git-local-stats`. Existing entries
+are retained, and duplicates are removed.
 
 ## Remove repositories
 
@@ -149,14 +149,38 @@ displayed period are ignored; use `-back` to see older ones.
 
 ## Configuration
 
-Repository paths are stored in:
+Settings are stored as JSON in:
 
 ```text
 ~/.go-git-local-stats
 ```
 
-You can edit this file manually if needed. Keep one absolute repository path
-per line.
+The file is created on first run and looks like this:
+
+```json
+{
+  "repositories": [
+    "/Users/you/git/project-a",
+    "/Users/you/git/project-b"
+  ],
+  "exclude": [
+    "node_modules",
+    "vendor"
+  ]
+}
+```
+
+You can edit it by hand. Comments and unknown keys are not allowed, and the
+tool reports an error, without changing the file, if it is not valid JSON.
+
+A file from an earlier version, with one path per line, is converted to this
+format the first time the tool runs.
+
+`exclude` lists folder names that `-add` skips at any depth. Names must match
+exactly, including case, and cannot contain `/` or `\`. If the key is missing,
+`node_modules` and `vendor` are used; set it to `[]` to skip nothing. The folder
+you pass to `-add` is always scanned, even if its name is in the list.
+Repositories that are already saved are not removed when you add a name here.
 
 ## Testing
 
