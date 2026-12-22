@@ -109,7 +109,7 @@ func (c Config) validateEmails() error {
 }
 
 func (c *Config) AddEmail(email string) (bool, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
+	email = NormalizeEmail(email)
 	if err := validateEmail(email); err != nil {
 		return false, err
 	}
@@ -125,7 +125,7 @@ func (c *Config) AddEmail(email string) (bool, error) {
 }
 
 func (c *Config) RemoveEmail(email string) bool {
-	email = strings.ToLower(strings.TrimSpace(email))
+	email = NormalizeEmail(email)
 	before := len(c.Emails)
 	c.Emails = slices.DeleteFunc(c.Emails, func(e string) bool {
 		return strings.EqualFold(e, email)
@@ -172,12 +172,15 @@ func clean(items []string) []string {
 	return out
 }
 
+func NormalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
 func cleanEmails(emails []string) []string {
 	out := make([]string, 0, len(emails))
 	seen := make(map[string]struct{}, len(emails))
 	for _, email := range emails {
-		email = strings.TrimSpace(email)
-		email = strings.ToLower(email)
+		email = NormalizeEmail(email)
 		if email == "" {
 			continue
 		}
