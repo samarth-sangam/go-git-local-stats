@@ -19,7 +19,7 @@ import (
 
 // fixedNow is a Sunday.
 var fixedNow = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
-var currentWindow = newWindow(fixedNow, 0)
+var currentWindow = newWindow(fixedNow, 0, DefaultDays)
 
 func mustLoadLocation(t *testing.T, name string) *time.Location {
 	t.Helper()
@@ -115,26 +115,26 @@ func TestCountDaysSinceDate(t *testing.T) {
 
 	for _, c := range testCases {
 		t.Run(c.name, func(t *testing.T) {
-			assert.Equal(t, countDaysSinceDate(c.date, c.now), c.expected)
+			assert.Equal(t, countDaysSinceDate(c.date, c.now, DefaultDays-1), c.expected)
 		})
 	}
 }
 
 func TestBuildCols(t *testing.T) {
-	commits := make(map[int]int, daysInLastSixMonths+1)
-	for k := 0; k <= daysInLastSixMonths; k++ {
+	commits := make(map[int]int, DefaultDays)
+	for k := range DefaultDays {
 		commits[k] = k + 1
 	}
 
 	cols := buildCols(commits)
 
-	assert.RequireEqual(t, len(cols), weeksInLastSixMonths+1, "weeks")
+	assert.RequireEqual(t, len(cols), weeksPerPage+1, "weeks")
 	for k, count := range commits {
 		assert.Equal(t, cols[k/7][k%7], count, "cols[%d][%d]", k/7, k%7)
 	}
 
 	t.Run("trailing partial week", func(t *testing.T) {
-		assert.Equal(t, cols[weeksInLastSixMonths], column{183, 184, 0, 0, 0, 0, 0})
+		assert.Equal(t, cols[weeksPerPage], column{183, 184, 0, 0, 0, 0, 0})
 	})
 
 	t.Run("empty map", func(t *testing.T) {
@@ -214,7 +214,7 @@ func TestPopulateCommits(t *testing.T) {
 		assert.MapEqual(t, commits, map[int]int{daysAgoInRange + calcOffset(fixedNow): 1})
 	})
 
-	t.Run("accumulates into existing counts", func(t *testing.T) {
+	t.Run("counts several commits on one day", func(t *testing.T) {
 		dir, repo := initRepo(t)
 		commitAs(t, repo, target, fixedNow.Add(-2*time.Hour))
 		commitAs(t, repo, target, fixedNow.Add(-1*time.Hour))
@@ -236,8 +236,8 @@ func TestGetCommitsFromRepositoriesBy(t *testing.T) {
 	repos := []string{dir, t.TempDir(), dir}
 	got := getCommitsFromRepositoriesBy([]string{"ME@example.com"}, repos, currentWindow)
 
-	want := make(map[int]int, daysInLastSixMonths+1)
-	for k := 0; k <= daysInLastSixMonths; k++ {
+	want := make(map[int]int, DefaultDays)
+	for k := range DefaultDays {
 		want[k] = 0
 	}
 	want[1+calcOffset(fixedNow)] = 4
@@ -258,7 +258,7 @@ func TestStats(t *testing.T) {
 	const todayEscape = "\033[1;37;45m"
 
 	out := &bytes.Buffer{}
-	Stats([]string{"me@example.com"}, nil, fixedNow, 0, out)
+	Stats([]string{"me@example.com"}, nil, fixedNow, 0, DefaultDays, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	assert.RequireEqual(t, len(lines), 8, "lines (month header + 7 weekdays)")
@@ -278,10 +278,11 @@ func TestStats(t *testing.T) {
 
 func TestNewWindow(t *testing.T) {
 	for back, end := range []string{"2026-12-20", "2026-06-21", "2025-12-21"} {
-		got := newWindow(fixedNow, back)
+		got := newWindow(fixedNow, back, DefaultDays)
 		assert.Equal(t, got.end.Format(time.DateOnly), end, "back %d", back)
 		assert.Equal(t, got.end.Weekday(), fixedNow.Weekday(), "back %d", back)
 		assert.Equal(t, got.current, back == 0, "back %d", back)
+		assert.Equal(t, got.days, DefaultDays, "back %d", back)
 	}
 }
 
@@ -315,7 +316,7 @@ func TestPopulateCommitPages(t *testing.T) {
 				if days, ok := c.daysBeforeEnd[back]; ok {
 					want[days+offset] = 1
 				}
-				got, err := populateCommits(set, dir, newWindow(fixedNow, back))
+				got, err := populateCommits(set, dir, newWindow(fixedNow, back, DefaultDays))
 				assert.NoError(t, err)
 				assert.MapEqual(t, got, want, "back %d", back)
 			}
@@ -325,7 +326,7 @@ func TestPopulateCommitPages(t *testing.T) {
 
 func TestStatsOlderPage(t *testing.T) {
 	out := &bytes.Buffer{}
-	Stats([]string{"me@example.com"}, nil, fixedNow, 1, out)
+	Stats([]string{"me@example.com"}, nil, fixedNow, 1, DefaultDays, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	assert.RequireEqual(t, len(lines), 9, "lines (date range + month header + 7 weekdays)")
@@ -337,10 +338,10 @@ func TestStatsOlderPage(t *testing.T) {
 func TestGetCommitsKeepsOldestDays(t *testing.T) {
 	const target = "me@example.com"
 	dir, repo := initRepo(t)
-	commitAs(t, repo, target, fixedNow.AddDate(0, 0, -daysInLastSixMonths))
+	commitAs(t, repo, target, fixedNow.AddDate(0, 0, -(DefaultDays-1)))
 
 	got := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow)
-	assert.Equal(t, got[daysInLastSixMonths+calcOffset(fixedNow)], 1)
+	assert.Equal(t, got[DefaultDays-1+calcOffset(fixedNow)], 1)
 }
 
 func TestPartialHistoryIsCounted(t *testing.T) {
@@ -366,7 +367,7 @@ func TestPartialHistoryIsCounted(t *testing.T) {
 func TestGetCommitsFromManyRepositories(t *testing.T) {
 	const target = "me@example.com"
 	offset := calcOffset(fixedNow)
-	want := initialCommitMap(daysInLastSixMonths)
+	want := initialCommitMap(DefaultDays - 1)
 
 	var repos []string
 	for i := range 4*maxScanWorkers + 1 {
@@ -448,5 +449,68 @@ func BenchmarkGetCommits(b *testing.B) {
 
 	for b.Loop() {
 		getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow)
+	}
+}
+
+func TestWindowColumns(t *testing.T) {
+	for days, want := range map[int]int{1: 1, 7: 2, DefaultDays: 28, 366: 54} {
+		w := newWindow(fixedNow, 0, days)
+		assert.Equal(t, w.columns(), want, "days %d", days)
+	}
+}
+
+func TestPopulateCommitsHonoursDays(t *testing.T) {
+	const target = "me@example.com"
+	set := map[string]struct{}{target: {}}
+	offset := calcOffset(fixedNow)
+
+	for _, days := range []int{1, 7, DefaultDays, MaxDays} {
+		t.Run(fmt.Sprintf("%d days", days), func(t *testing.T) {
+			dir, repo := initRepo(t)
+			commitAs(t, repo, target, fixedNow.AddDate(0, 0, -days))
+			commitAs(t, repo, target, fixedNow.AddDate(0, 0, -(days-1)))
+
+			got, err := populateCommits(set, dir, newWindow(fixedNow, 0, days))
+			assert.NoError(t, err)
+			assert.MapEqual(t, got, map[int]int{days - 1 + offset: 1})
+		})
+	}
+}
+
+func TestStatsGrid(t *testing.T) {
+	const target = "me@example.com"
+	const reset = "\033[0m"
+	const todayEscape = "\033[1;37;45m"
+	const oldestCell = "\033[1;30;43m  7 " + reset
+
+	for _, now := range []time.Time{fixedNow, fixedNow.AddDate(0, 0, -1)} {
+		for days, columns := range map[int]int{1: 1, 7: 2, DefaultDays: 28, MaxDays: 54} {
+			t.Run(fmt.Sprintf("%s %d days", now.Weekday(), days), func(t *testing.T) {
+				dir, repo := initRepo(t)
+				for range 7 {
+					commitAs(t, repo, target, now.AddDate(0, 0, -(days-1)))
+				}
+
+				out := &bytes.Buffer{}
+				Stats([]string{target}, []string{dir}, now, 0, days, out)
+
+				lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+				if days != DefaultDays {
+					start := now.AddDate(0, 0, -(days - 1))
+					assert.Equal(t, lines[0], start.Format(time.DateOnly)+" to "+now.Format(time.DateOnly))
+					lines = lines[1:]
+				}
+
+				assert.RequireEqual(t, len(lines), 8, "lines (month header + 7 weekdays)")
+				for _, row := range lines[1:] {
+					assert.Equal(t, strings.Count(row, reset), columns, "cells in row %q", row)
+				}
+
+				assert.Equal(t, strings.Count(out.String(), todayEscape), 1, "highlighted today cells")
+				if days > 1 {
+					assert.Equal(t, strings.Count(out.String(), oldestCell), 1, "oldest day cells")
+				}
+			})
+		}
 	}
 }

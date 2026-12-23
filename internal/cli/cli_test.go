@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
+	"github.com/samarth-sangam/go-git-local-stats/internal/stat"
 )
 
 func TestParseOptions(t *testing.T) {
@@ -52,7 +53,7 @@ func TestParseOptionsValidatesBack(t *testing.T) {
 
 func TestOptionsValidateBackBoundaries(t *testing.T) {
 	for _, back := range []int{-1, 21} {
-		err := (Options{Back: back}).Validate()
+		err := (Options{Back: back, Days: stat.DefaultDays}).Validate()
 		assert.Error(t, err, "back %d", back)
 		if err != nil {
 			assert.Equal(t, err.Error(), "invalid -back value: must be between 0 and 20 (inclusive)")
@@ -60,7 +61,7 @@ func TestOptionsValidateBackBoundaries(t *testing.T) {
 	}
 
 	for _, back := range []int{0, 20} {
-		err := (Options{Back: back}).Validate()
+		err := (Options{Back: back, Days: stat.DefaultDays}).Validate()
 		assert.NoError(t, err, "back %d", back)
 	}
 }
@@ -172,6 +173,7 @@ func TestOptionsValidateEmailActions(t *testing.T) {
 		{"email with remove-email", Options{Email: "me@x.com", RemoveEmail: "a@x.com"}, withEmail},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			c.opts.Days = stat.DefaultDays
 			err := c.opts.Validate()
 			if c.want == "" {
 				assert.NoError(t, err)
@@ -191,4 +193,41 @@ func TestParseOptionsHelpListsEmailFlags(t *testing.T) {
 	assert.ErrorIs(t, err, flag.ErrHelp)
 	assert.Contains(t, errOut.String(), "-add-email")
 	assert.Contains(t, errOut.String(), "-remove-email")
+}
+
+func TestParseOptionsDays(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want int
+	}{
+		{nil, stat.DefaultDays},
+		{[]string{"-days", "1"}, 1},
+		{[]string{"-days", "30"}, 30},
+		{[]string{"-days", "366"}, stat.MaxDays},
+		{[]string{"-days", "184", "-back", "1"}, stat.DefaultDays},
+	} {
+		opts, err := ParseOptions(c.args, &bytes.Buffer{})
+		assert.NoError(t, err, "%v", c.args)
+		assert.Equal(t, opts.Days, c.want, "%v", c.args)
+	}
+}
+
+func TestParseOptionsRejectsInvalidDays(t *testing.T) {
+	const outOfRange = "invalid -days value: must be between 1 and 366 (inclusive)\n"
+	const withBack = "-days cannot be used with -back\n"
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-days", "-1"}, outOfRange},
+		{[]string{"-days", "0"}, outOfRange},
+		{[]string{"-days", "367"}, outOfRange},
+		{[]string{"-days", "30", "-back", "1"}, withBack},
+	} {
+		errOut := &bytes.Buffer{}
+		_, err := ParseOptions(c.args, errOut)
+		assert.Error(t, err, "%v", c.args)
+		assert.Equal(t, errOut.String(), c.want, "%v", c.args)
+	}
 }

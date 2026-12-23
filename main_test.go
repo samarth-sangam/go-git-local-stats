@@ -188,3 +188,21 @@ func TestRunNeedsAnEmail(t *testing.T) {
 	assert.Equal(t, run(nil, io.Discard, errOut), 1)
 	assert.Contains(t, errOut.String(), "pass -email or save one with -add-email")
 }
+
+func TestRunDays(t *testing.T) {
+	isolate(t, globalEmailConfig)
+
+	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+	assert.Equal(t, run([]string{"-days", "30"}, out, errOut), 0)
+	assert.Equal(t, errOut.String(), "")
+
+	line, _, _ := strings.Cut(out.String(), "\n")
+	from, to, found := strings.Cut(line, " to ")
+	assert.True(t, found, "no date range in %q", line)
+
+	start, err := time.Parse(time.DateOnly, from)
+	assert.NoError(t, err)
+	end, err := time.Parse(time.DateOnly, to)
+	assert.NoError(t, err)
+	assert.Equal(t, end.Sub(start), 29*24*time.Hour)
+}
