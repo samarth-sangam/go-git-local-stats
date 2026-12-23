@@ -194,3 +194,40 @@ func TestParseOptionsHelpListsEmailFlags(t *testing.T) {
 	assert.Contains(t, errOut.String(), "-add-email")
 	assert.Contains(t, errOut.String(), "-remove-email")
 }
+
+func TestParseOptionsDays(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want int
+	}{
+		{nil, stat.DefaultDays},
+		{[]string{"-days", "1"}, 1},
+		{[]string{"-days", "30"}, 30},
+		{[]string{"-days", "366"}, stat.MaxDays},
+		{[]string{"-days", "184", "-back", "1"}, stat.DefaultDays},
+	} {
+		opts, err := ParseOptions(c.args, &bytes.Buffer{})
+		assert.NoError(t, err, "%v", c.args)
+		assert.Equal(t, opts.Days, c.want, "%v", c.args)
+	}
+}
+
+func TestParseOptionsRejectsInvalidDays(t *testing.T) {
+	const outOfRange = "invalid -days value: must be between 1 and 366 (inclusive)\n"
+	const withBack = "-days cannot be used with -back\n"
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-days", "-1"}, outOfRange},
+		{[]string{"-days", "0"}, outOfRange},
+		{[]string{"-days", "367"}, outOfRange},
+		{[]string{"-days", "30", "-back", "1"}, withBack},
+	} {
+		errOut := &bytes.Buffer{}
+		_, err := ParseOptions(c.args, errOut)
+		assert.Error(t, err, "%v", c.args)
+		assert.Equal(t, errOut.String(), c.want, "%v", c.args)
+	}
+}

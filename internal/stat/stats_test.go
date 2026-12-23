@@ -458,3 +458,59 @@ func TestWindowColumns(t *testing.T) {
 		assert.Equal(t, w.columns(), want, "days %d", days)
 	}
 }
+
+func TestPopulateCommitsHonoursDays(t *testing.T) {
+	const target = "me@example.com"
+	set := map[string]struct{}{target: {}}
+	offset := calcOffset(fixedNow)
+
+	for _, days := range []int{1, 7, DefaultDays, MaxDays} {
+		t.Run(fmt.Sprintf("%d days", days), func(t *testing.T) {
+			dir, repo := initRepo(t)
+			commitAs(t, repo, target, fixedNow.AddDate(0, 0, -days))
+			commitAs(t, repo, target, fixedNow.AddDate(0, 0, -(days-1)))
+
+			got, err := populateCommits(set, dir, newWindow(fixedNow, 0, days))
+			assert.NoError(t, err)
+			assert.MapEqual(t, got, map[int]int{days - 1 + offset: 1})
+		})
+	}
+}
+
+func TestStatsGrid(t *testing.T) {
+	const target = "me@example.com"
+	const reset = "\033[0m"
+	const todayEscape = "\033[1;37;45m"
+	const oldestCell = "\033[1;30;43m  7 " + reset
+
+	for _, now := range []time.Time{fixedNow, fixedNow.AddDate(0, 0, -1)} {
+		for days, columns := range map[int]int{1: 1, 7: 2, DefaultDays: 28, MaxDays: 54} {
+			t.Run(fmt.Sprintf("%s %d days", now.Weekday(), days), func(t *testing.T) {
+				dir, repo := initRepo(t)
+				for range 7 {
+					commitAs(t, repo, target, now.AddDate(0, 0, -(days-1)))
+				}
+
+				out := &bytes.Buffer{}
+				Stats([]string{target}, []string{dir}, now, 0, days, out)
+
+				lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+				if days != DefaultDays {
+					start := now.AddDate(0, 0, -(days - 1))
+					assert.Equal(t, lines[0], start.Format(time.DateOnly)+" to "+now.Format(time.DateOnly))
+					lines = lines[1:]
+				}
+
+				assert.RequireEqual(t, len(lines), 8, "lines (month header + 7 weekdays)")
+				for _, row := range lines[1:] {
+					assert.Equal(t, strings.Count(row, reset), columns, "cells in row %q", row)
+				}
+
+				assert.Equal(t, strings.Count(out.String(), todayEscape), 1, "highlighted today cells")
+				if days > 1 {
+					assert.Equal(t, strings.Count(out.String(), oldestCell), 1, "oldest day cells")
+				}
+			})
+		}
+	}
+}
