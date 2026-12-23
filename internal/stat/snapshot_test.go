@@ -55,7 +55,7 @@ func TestStatsSnapshot(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir, repo := initRepo(t)
-			end := newWindow(c.now, c.back).end
+			end := newWindow(c.now, c.back, DefaultDays).end
 			for _, day := range commits {
 				for range day.count {
 					commitAs(t, repo, target, end.AddDate(0, 0, -day.daysAgo))

@@ -15,11 +15,12 @@ import (
 )
 
 const (
+	// DefaultDays is the heatmap length in days, counting the end day itself.
+	DefaultDays                    = 184
 	outOfRange                     = 99999
-	daysInLastSixMonths            = 183
-	weeksInLastSixMonths           = 26
+	weeksPerPage                   = 26
 	numberOfDaysInAWeekZeroIndexed = 6
-	daysPerPage                    = weeksInLastSixMonths * 7
+	daysPerPage                    = weeksPerPage * 7
 	maxScanWorkers                 = 4
 )
 
@@ -30,6 +31,7 @@ type column [7]int
 type window struct {
 	end     time.Time
 	current bool
+	days    int
 }
 
 type repoResult struct {
@@ -37,8 +39,16 @@ type repoResult struct {
 	err     error
 }
 
-func newWindow(now time.Time, back int) window {
-	return window{end: now.AddDate(0, 0, -back*daysPerPage), current: back == 0}
+func (w window) oldestDay() int {
+	return w.days - 1
+}
+
+func (w window) columns() int {
+	return (w.oldestDay()+numberOfDaysInAWeekZeroIndexed)/7 + 1
+}
+
+func newWindow(now time.Time, back, days int) window {
+	return window{end: now.AddDate(0, 0, -back*daysPerPage), current: back == 0, days: days}
 }
 
 func calcOffset(now time.Time) int {
@@ -51,14 +61,14 @@ func getBeginningOfDay(t time.Time) time.Time {
 	return startOfDay
 }
 
-func countDaysSinceDate(date, now time.Time) int {
+func countDaysSinceDate(date, now time.Time, maxDays int) int {
 	days := 0
 	now = getBeginningOfDay(now)
 	date = getBeginningOfDay(date.In(now.Location()))
 	for date.Before(now) {
 		date = date.AddDate(0, 0, 1)
 		days++
-		if days > daysInLastSixMonths {
+		if days > maxDays {
 			return outOfRange
 		}
 	}
@@ -81,7 +91,7 @@ func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w 
 		return nil, err
 	}
 
-	since := getBeginningOfDay(w.end).AddDate(0, 0, -(daysInLastSixMonths + 7))
+	since := getBeginningOfDay(w.end).AddDate(0, 0, -(w.oldestDay() + 7))
 	iterator, err := repo.Log(&git.LogOptions{From: ref.Hash(),
 		Since: &since})
 	if err != nil {
@@ -100,7 +110,7 @@ func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w 
 			return nil
 		}
 
-		daysAgo := countDaysSinceDate(c.Author.When, w.end)
+		daysAgo := countDaysSinceDate(c.Author.When, w.end, w.oldestDay())
 		if daysAgo == outOfRange {
 			return nil
 		}
@@ -145,8 +155,7 @@ func getCommitsFromRepositoriesBy(emails []string, repos []string, w window) map
 	}
 	_ = group.Wait()
 
-	daysInMap := daysInLastSixMonths
-	commits := initialCommitMap(daysInMap)
+	commits := initialCommitMap(w.oldestDay())
 
 	for i, result := range results {
 		switch {
@@ -175,8 +184,8 @@ func buildCols(commits map[int]int) map[int]column {
 	return cols
 }
 
-func printMonths(out io.Writer, now time.Time) {
-	week := getBeginningOfDay(now).AddDate(0, 0, -daysInLastSixMonths)
+func printMonths(out io.Writer, w window) {
+	week := getBeginningOfDay(w.end).AddDate(0, 0, -w.oldestDay())
 	month := week.Month()
 	fmt.Fprint(out, "     ")
 	for {
@@ -188,7 +197,7 @@ func printMonths(out io.Writer, now time.Time) {
 		}
 
 		week = week.AddDate(0, 0, 7)
-		if week.After(now) {
+		if week.After(w.end) {
 			break
 		}
 	}
@@ -242,11 +251,12 @@ func printCell(out io.Writer, val int, today bool) {
 }
 
 func printCells(out io.Writer, columns map[int]column, w window) {
-	printMonths(out, w.end)
+	printMonths(out, w)
 	offset := calcOffset(w.end)
+	last := w.columns() - 1
 	for j := 6; j >= 0; j-- {
-		for i := weeksInLastSixMonths + 1; i >= 0; i-- {
-			if i == weeksInLastSixMonths+1 {
+		for i := last; i >= 0; i-- {
+			if i == last {
 				printDayCol(out, j)
 			}
 
@@ -268,14 +278,14 @@ func printCells(out io.Writer, columns map[int]column, w window) {
 func printCommitStats(out io.Writer, commits map[int]int, w window) {
 	cols := buildCols(commits)
 	if !w.current {
-		start := w.end.AddDate(0, 0, -daysInLastSixMonths)
+		start := w.end.AddDate(0, 0, -w.oldestDay())
 		fmt.Fprintf(out, "%s to %s\n", start.Format(time.DateOnly), w.end.Format(time.DateOnly))
 	}
 	printCells(out, cols, w)
 }
 
 func Stats(emails []string, repos []string, now time.Time, back int, out io.Writer) {
-	w := newWindow(now, back)
+	w := newWindow(now, back, DefaultDays)
 	commits := getCommitsFromRepositoriesBy(emails, repos, w)
 	printCommitStats(out, commits, w)
 }
