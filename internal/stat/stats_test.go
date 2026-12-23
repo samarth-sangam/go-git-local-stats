@@ -258,7 +258,7 @@ func TestStats(t *testing.T) {
 	const todayEscape = "\033[1;37;45m"
 
 	out := &bytes.Buffer{}
-	Stats([]string{"me@example.com"}, nil, fixedNow, 0, out)
+	Stats([]string{"me@example.com"}, nil, fixedNow, 0, DefaultDays, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	assert.RequireEqual(t, len(lines), 8, "lines (month header + 7 weekdays)")
@@ -326,7 +326,7 @@ func TestPopulateCommitPages(t *testing.T) {
 
 func TestStatsOlderPage(t *testing.T) {
 	out := &bytes.Buffer{}
-	Stats([]string{"me@example.com"}, nil, fixedNow, 1, out)
+	Stats([]string{"me@example.com"}, nil, fixedNow, 1, DefaultDays, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	assert.RequireEqual(t, len(lines), 9, "lines (date range + month header + 7 weekdays)")

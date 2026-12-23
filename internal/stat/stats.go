@@ -17,6 +17,7 @@ import (
 const (
 	// DefaultDays is the heatmap length in days, counting the end day itself.
 	DefaultDays                    = 184
+	MaxDays                        = 366
 	outOfRange                     = 99999
 	weeksPerPage                   = 26
 	numberOfDaysInAWeekZeroIndexed = 6
@@ -277,15 +278,15 @@ func printCells(out io.Writer, columns map[int]column, w window) {
 
 func printCommitStats(out io.Writer, commits map[int]int, w window) {
 	cols := buildCols(commits)
-	if !w.current {
+	if !w.current || w.days != DefaultDays {
 		start := w.end.AddDate(0, 0, -w.oldestDay())
 		fmt.Fprintf(out, "%s to %s\n", start.Format(time.DateOnly), w.end.Format(time.DateOnly))
 	}
 	printCells(out, cols, w)
 }
 
-func Stats(emails []string, repos []string, now time.Time, back int, out io.Writer) {
-	w := newWindow(now, back, DefaultDays)
+func Stats(emails []string, repos []string, now time.Time, back, days int, out io.Writer) {
+	w := newWindow(now, back, days)
 	commits := getCommitsFromRepositoriesBy(emails, repos, w)
 	printCommitStats(out, commits, w)
 }

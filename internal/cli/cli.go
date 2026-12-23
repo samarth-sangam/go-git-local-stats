@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/samarth-sangam/go-git-local-stats/internal/stat"
 )
 
 type Options struct {
@@ -18,11 +20,20 @@ type Options struct {
 	RemoveRecursive string
 	AddEmail        string
 	RemoveEmail     string
+	Days            int
 }
 
 func (o Options) Validate() error {
 	if o.Back < 0 || o.Back > 20 {
 		return fmt.Errorf("invalid -back value: must be between 0 and 20 (inclusive)")
+	}
+
+	if o.Days < 1 || o.Days > stat.MaxDays {
+		return fmt.Errorf("invalid -days value: must be between 1 and 366 (inclusive)")
+	}
+
+	if o.Back > 0 && o.Days != stat.DefaultDays {
+		return fmt.Errorf("-days cannot be used with -back")
 	}
 
 	actions := 0
@@ -71,6 +82,7 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	flags.StringVar(&opts.RemoveRecursive, "remove-recursive", "", "remove the saved repositories at and beneath this path (nothing on disk is deleted)")
 	flags.StringVar(&opts.AddEmail, "add-email", "", "save an extra author email to count (case is ignored)")
 	flags.StringVar(&opts.RemoveEmail, "remove-email", "", "remove a saved author email")
+	flags.IntVar(&opts.Days, "days", stat.DefaultDays, "number of days to show, counting today (1 to 366); cannot be combined with -back")
 	flags.Usage = func() {
 		fmt.Fprintf(errOut, "Usage: go-git-local-stats [options]\n\n")
 		flags.PrintDefaults()

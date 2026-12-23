@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
+	"github.com/samarth-sangam/go-git-local-stats/internal/stat"
 )
 
 func TestParseOptions(t *testing.T) {
@@ -52,7 +53,7 @@ func TestParseOptionsValidatesBack(t *testing.T) {
 
 func TestOptionsValidateBackBoundaries(t *testing.T) {
 	for _, back := range []int{-1, 21} {
-		err := (Options{Back: back}).Validate()
+		err := (Options{Back: back, Days: stat.DefaultDays}).Validate()
 		assert.Error(t, err, "back %d", back)
 		if err != nil {
 			assert.Equal(t, err.Error(), "invalid -back value: must be between 0 and 20 (inclusive)")
@@ -60,7 +61,7 @@ func TestOptionsValidateBackBoundaries(t *testing.T) {
 	}
 
 	for _, back := range []int{0, 20} {
-		err := (Options{Back: back}).Validate()
+		err := (Options{Back: back, Days: stat.DefaultDays}).Validate()
 		assert.NoError(t, err, "back %d", back)
 	}
 }
@@ -172,6 +173,7 @@ func TestOptionsValidateEmailActions(t *testing.T) {
 		{"email with remove-email", Options{Email: "me@x.com", RemoveEmail: "a@x.com"}, withEmail},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			c.opts.Days = stat.DefaultDays
 			err := c.opts.Validate()
 			if c.want == "" {
 				assert.NoError(t, err)
