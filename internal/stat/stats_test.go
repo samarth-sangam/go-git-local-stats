@@ -2,6 +2,10 @@ package stat
 
 import (
 	"bytes"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -182,14 +186,15 @@ func TestPopulateCommits(t *testing.T) {
 	set := map[string]struct{}{target: {}}
 
 	t.Run("not a repo", func(t *testing.T) {
-		assert.Error(t, populateCommits(set, t.TempDir(), map[int]int{}, currentWindow))
+		_, err := populateCommits(set, t.TempDir(), currentWindow)
+		assert.Error(t, err)
 	})
 
 	t.Run("empty repo", func(t *testing.T) {
 		dir, _ := initRepo(t)
 
-		commits := map[int]int{}
-		assert.NoError(t, populateCommits(set, dir, commits, currentWindow))
+		commits, err := populateCommits(set, dir, currentWindow)
+		assert.ErrorIs(t, err, errEmptyRepo)
 		assert.MapEqual(t, commits, map[int]int{})
 	})
 
@@ -204,8 +209,8 @@ func TestPopulateCommits(t *testing.T) {
 		commitAs(t, repo, "other@example.com", fixedNow.AddDate(0, 0, -1))
 		commitAs(t, repo, target, fixedNow.AddDate(0, 0, -daysAgoInRange))
 
-		commits := map[int]int{}
-		assert.NoError(t, populateCommits(set, dir, commits, currentWindow))
+		commits, err := populateCommits(set, dir, currentWindow)
+		assert.NoError(t, err)
 		assert.MapEqual(t, commits, map[int]int{daysAgoInRange + calcOffset(fixedNow): 1})
 	})
 
@@ -215,9 +220,9 @@ func TestPopulateCommits(t *testing.T) {
 		commitAs(t, repo, target, fixedNow.Add(-1*time.Hour))
 
 		key := calcOffset(fixedNow)
-		commits := map[int]int{key: 3}
-		assert.NoError(t, populateCommits(set, dir, commits, currentWindow))
-		assert.MapEqual(t, commits, map[int]int{key: 5})
+		commits, err := populateCommits(set, dir, currentWindow)
+		assert.NoError(t, err)
+		assert.MapEqual(t, commits, map[int]int{key: 2})
 	})
 }
 
@@ -310,8 +315,8 @@ func TestPopulateCommitPages(t *testing.T) {
 				if days, ok := c.daysBeforeEnd[back]; ok {
 					want[days+offset] = 1
 				}
-				got := map[int]int{}
-				assert.NoError(t, populateCommits(set, dir, got, newWindow(fixedNow, back)))
+				got, err := populateCommits(set, dir, newWindow(fixedNow, back))
+				assert.NoError(t, err)
 				assert.MapEqual(t, got, want, "back %d", back)
 			}
 		})
@@ -327,4 +332,121 @@ func TestStatsOlderPage(t *testing.T) {
 	assert.Equal(t, lines[0], "2025-12-20 to 2026-06-21")
 	assert.SliceEqual(t, strings.Fields(lines[1]), []string{"Jan", "Feb", "Mar", "Apr", "May", "Jun"})
 	assert.Equal(t, strings.Count(out.String(), "\033[1;37;45m"), 0, "highlighted today cells")
+}
+
+func TestGetCommitsKeepsOldestDays(t *testing.T) {
+	const target = "me@example.com"
+	dir, repo := initRepo(t)
+	commitAs(t, repo, target, fixedNow.AddDate(0, 0, -daysInLastSixMonths))
+
+	got := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow)
+	assert.Equal(t, got[daysInLastSixMonths+calcOffset(fixedNow)], 1)
+}
+
+func TestPartialHistoryIsCounted(t *testing.T) {
+	const target = "me@example.com"
+	dir, repo := initRepo(t)
+	commitAs(t, repo, target, fixedNow.AddDate(0, 0, -3))
+	older, err := repo.Head()
+	assert.NoError(t, err, "Head")
+	commitAs(t, repo, target, fixedNow.AddDate(0, 0, -1))
+
+	hash := older.Hash().String()
+	assert.NoError(t, os.Remove(filepath.Join(dir, ".git", "objects", hash[:2], hash[2:])))
+
+	key := 1 + calcOffset(fixedNow)
+	commits, err := populateCommits(map[string]struct{}{target: {}}, dir, currentWindow)
+	assert.Error(t, err)
+	assert.MapEqual(t, commits, map[int]int{key: 1})
+
+	got := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow)
+	assert.Equal(t, got[key], 1)
+}
+
+func TestGetCommitsFromManyRepositories(t *testing.T) {
+	const target = "me@example.com"
+	offset := calcOffset(fixedNow)
+	want := initialCommitMap(daysInLastSixMonths)
+
+	var repos []string
+	for i := range 4*maxScanWorkers + 1 {
+		dir, repo := initRepo(t)
+		for range i%3 + 1 {
+			commitAs(t, repo, target, fixedNow.AddDate(0, 0, -(i%5)))
+			want[i%5+offset]++
+		}
+		repos = append(repos, dir)
+	}
+
+	got := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow)
+	assert.MapEqual(t, got, want)
+}
+
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	previous := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	logs := &bytes.Buffer{}
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+	return logs
+}
+
+func TestWarningsFollowRepoOrder(t *testing.T) {
+	logs := captureLogs(t)
+
+	var repos, want []string
+	for i := range 20 {
+		if i%2 == 0 {
+			dir, _ := initRepo(t)
+			repos = append(repos, dir)
+			want = append(want, "Repo is empty "+dir)
+		} else {
+			dir := t.TempDir()
+			repos = append(repos, dir)
+			want = append(want, "Could not access repo "+dir)
+		}
+	}
+
+	getCommitsFromRepositoriesBy([]string{"me@example.com"}, repos, currentWindow)
+
+	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+	assert.RequireEqual(t, len(lines), len(want), "warnings")
+	for i, line := range lines {
+		assert.Contains(t, line, want[i])
+	}
+}
+
+func BenchmarkGetCommits(b *testing.B) {
+	const target = "me@example.com"
+	const repoCount, commitsPerRepo = 16, 300
+
+	var repos []string
+	for i := range repoCount {
+		dir := b.TempDir()
+		repo, err := git.PlainInit(dir, false)
+		if err != nil {
+			b.Fatal(err)
+		}
+		wt, err := repo.Worktree()
+		if err != nil {
+			b.Fatal(err)
+		}
+		for j := range commitsPerRepo {
+			when := fixedNow.Add(-time.Duration(commitsPerRepo-j) * time.Hour)
+			sig := &object.Signature{Name: "tester", Email: target, When: when}
+			if _, err := wt.Commit(fmt.Sprintf("commit %d-%d", i, j), &git.CommitOptions{
+				Author:            sig,
+				Committer:         sig,
+				AllowEmptyCommits: true,
+			}); err != nil {
+				b.Fatal(err)
+			}
+		}
+		repos = append(repos, dir)
+	}
+
+	for b.Loop() {
+		getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow)
+	}
 }
