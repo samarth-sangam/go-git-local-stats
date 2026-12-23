@@ -1,7 +1,8 @@
 # go-git-local-stats
 
-`go-git-local-stats` is a small Go command-line tool that displays a six-month
-contribution heatmap from Git repositories stored on your local machine.
+`go-git-local-stats` is a small Go command-line tool that displays a
+contribution heatmap from Git repositories stored on your local machine. It
+shows the last six months by default.
 
 It scans commit author emails across each configured repository and aggregates
 commits by day. Repositories are added once and stored for later use.
@@ -13,6 +14,7 @@ commits by day. Repositories are added once and stored for later use.
 - Recursively discovers Git repositories
 - Prevents duplicate repository entries
 - Pages back through older history in six-month steps
+- Shows any length from 1 to 366 days
 - Removes saved repositories individually or by folder
 - Stores repositories and settings in `~/.go-git-local-stats` as JSON
 - Skips configurable folder names, `node_modules` and `vendor` by default
@@ -140,6 +142,22 @@ go run . -back 2   # 18 to 12 months ago
 Each period is 26 weeks, and neighbouring periods overlap by two days. Older
 periods print their date range above the heatmap.
 
+To change how many days are shown, pass `-days` with a number from 1 to 366:
+
+```sh
+go run . -days 30    # today and the 29 days before it
+go run . -days 366   # about a year
+```
+
+The count includes today, and the default is 184. Any other length prints its
+date range above the heatmap, since short ranges may not show a month name.
+
+`-days` cannot be combined with `-back`, which always moves in 26-week steps.
+
+Each week is four characters wide, so 366 days needs a terminal about 221
+columns wide, compared with 117 for the default. Rows wrap in narrower
+terminals.
+
 ## Author emails
 
 If you commit under more than one address, such as work and personal, save
@@ -167,7 +185,8 @@ Cells are colored according to the number of matching commits:
 | 10+ | High | Green |
 
 Today is highlighted separately on the current heatmap. Commits outside the
-displayed period are ignored; use `-back` to see older ones.
+displayed period are ignored; use `-days` to show a longer period or `-back` to
+see older ones.
 
 ## Configuration
 
