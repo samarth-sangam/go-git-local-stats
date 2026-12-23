@@ -11,6 +11,7 @@ import (
 	"github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/object"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -19,13 +20,21 @@ const (
 	weeksInLastSixMonths           = 26
 	numberOfDaysInAWeekZeroIndexed = 6
 	daysPerPage                    = weeksInLastSixMonths * 7
+	maxScanWorkers                 = 4
 )
+
+var errEmptyRepo = errors.New("repo is empty")
 
 type column [7]int
 
 type window struct {
 	end     time.Time
 	current bool
+}
+
+type repoResult struct {
+	commits map[int]int
+	err     error
 }
 
 func newWindow(now time.Time, back int) window {
@@ -57,26 +66,26 @@ func countDaysSinceDate(date, now time.Time) int {
 	return days
 }
 
-func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, commits map[int]int, w window) error {
+func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window) (map[int]int, error) {
+	commits := make(map[int]int)
 	repo, err := git.PlainOpen(repoPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	ref, err := repo.Head()
 	if err != nil {
 		if errors.Is(err, plumbing.ErrReferenceNotFound) {
-			slog.Warn("Repo is empty " + repoPath)
-			return nil
+			return commits, errEmptyRepo
 		}
-		return err
+		return nil, err
 	}
 
 	since := getBeginningOfDay(w.end).AddDate(0, 0, -(daysInLastSixMonths + 7))
 	iterator, err := repo.Log(&git.LogOptions{From: ref.Hash(),
 		Since: &since})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer iterator.Close()
 
@@ -100,11 +109,21 @@ func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, co
 		return nil
 	})
 
-	if err != nil {
-		return err
-	}
+	return commits, err
+}
 
-	return nil
+func initialCommitMap(daysInMap int) map[int]int {
+	commits := make(map[int]int, daysInMap+1)
+	for i := daysInMap; i >= 0; i-- {
+		commits[i] = 0
+	}
+	return commits
+}
+
+func mergeCommits(total, repo map[int]int) {
+	for day, count := range repo {
+		total[day] += count
+	}
 }
 
 func getCommitsFromRepositoriesBy(emails []string, repos []string, w window) map[int]int {
@@ -113,18 +132,30 @@ func getCommitsFromRepositoriesBy(emails []string, repos []string, w window) map
 		lowercaseEmailsSet[strings.ToLower(email)] = struct{}{}
 	}
 
-	daysInMap := daysInLastSixMonths
+	results := make([]repoResult, len(repos))
 
-	commits := make(map[int]int, daysInMap+1)
-	for i := daysInMap; i >= 0; i-- {
-		commits[i] = 0
+	var group errgroup.Group
+	group.SetLimit(maxScanWorkers)
+	for i, path := range repos {
+		group.Go(func() error {
+			commits, err := populateCommits(lowercaseEmailsSet, path, w)
+			results[i] = repoResult{commits: commits, err: err}
+			return nil
+		})
 	}
+	_ = group.Wait()
 
-	for _, path := range repos {
-		err := populateCommits(lowercaseEmailsSet, path, commits, w)
-		if err != nil {
-			slog.Warn("Could not access repo " + path)
+	daysInMap := daysInLastSixMonths
+	commits := initialCommitMap(daysInMap)
+
+	for i, result := range results {
+		switch {
+		case errors.Is(result.err, errEmptyRepo):
+			slog.Warn("Repo is empty " + repos[i])
+		case result.err != nil:
+			slog.Warn("Could not access repo "+repos[i], "error", result.err)
 		}
+		mergeCommits(commits, result.commits)
 	}
 
 	return commits

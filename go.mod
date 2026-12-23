@@ -2,7 +2,10 @@ module github.com/samarth-sangam/go-git-local-stats
 
 go 1.27.5
 
-require github.com/go-git/go-git/v6 v6.0.0-beta.2
+require (
+	github.com/go-git/go-git/v6 v6.0.0-beta.2
+	golang.org/x/sync v0.25.0
+)
 
 require (
 	github.com/Microsoft/go-winio v0.6.4 // indirect
@@ -16,6 +19,5 @@ require (
 	github.com/sergi/go-diff v1.4.5 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
-	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )
