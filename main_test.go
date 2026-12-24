@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
@@ -205,4 +206,41 @@ func TestRunDays(t *testing.T) {
 	end, err := time.Parse(time.DateOnly, to)
 	assert.NoError(t, err)
 	assert.Equal(t, end.Sub(start), 29*24*time.Hour)
+}
+
+func TestRunAllBranches(t *testing.T) {
+	configFile := isolate(t, globalEmailConfig)
+
+	dir := t.TempDir()
+	repo, err := git.PlainInit(dir, false)
+	assert.NoError(t, err)
+	wt, err := repo.Worktree()
+	assert.NoError(t, err)
+	sig := &object.Signature{Name: "me", Email: "global@example.com", When: time.Now()}
+	opts := &git.CommitOptions{Author: sig, Committer: sig, AllowEmptyCommits: true}
+
+	_, err = wt.Commit("base", opts)
+	assert.NoError(t, err)
+	base, err := repo.Head()
+	assert.NoError(t, err)
+	feature, err := wt.Commit("feature", opts)
+	assert.NoError(t, err)
+
+	// Leave "feature" only on its own branch, with HEAD back at "base".
+	assert.NoError(t, repo.Storer.SetReference(base))
+	assert.NoError(t, repo.Storer.SetReference(plumbing.NewHashReference("refs/heads/feature", feature)))
+	assert.NoError(t, config.Save(configFile, config.Config{Repositories: []string{dir}}))
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "\033[1;37;45m  1 "},
+		{[]string{"-all-branches"}, "\033[1;37;45m  2 "},
+	} {
+		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+		assert.Equal(t, run(c.args, out, errOut), 0, "%v", c.args)
+		assert.Equal(t, errOut.String(), "", "%v", c.args)
+		assert.Contains(t, out.String(), c.want, "%v", c.args)
+	}
 }

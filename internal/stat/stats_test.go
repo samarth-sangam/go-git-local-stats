@@ -54,6 +54,36 @@ func commitWithDates(t *testing.T, repo *git.Repository, email string, authored,
 	assert.NoError(t, err, "Commit")
 }
 
+// commitWithParents commits as me@example.com and returns the hash. It also
+// moves the current branch, even when parents are given.
+func commitWithParents(t *testing.T, repo *git.Repository, message string, parents ...plumbing.Hash) plumbing.Hash {
+	t.Helper()
+	wt, err := repo.Worktree()
+	assert.NoError(t, err, "Worktree")
+	sig := &object.Signature{Name: "tester", Email: "me@example.com", When: fixedNow.Add(-time.Hour)}
+	hash, err := wt.Commit(message, &git.CommitOptions{
+		Author:            sig,
+		Committer:         sig,
+		Parents:           parents,
+		AllowEmptyCommits: true,
+	})
+	assert.NoError(t, err, "Commit")
+	return hash
+}
+
+func setRef(t *testing.T, repo *git.Repository, name string, hash plumbing.Hash) {
+	t.Helper()
+	ref := plumbing.NewHashReference(plumbing.ReferenceName(name), hash)
+	assert.NoError(t, repo.Storer.SetReference(ref), "SetReference(%q)", name)
+}
+
+func currentBranch(t *testing.T, repo *git.Repository) string {
+	t.Helper()
+	head, err := repo.Head()
+	assert.NoError(t, err, "Head")
+	return head.Name().String()
+}
+
 func TestCalcOffset(t *testing.T) {
 	testCases := []struct {
 		now      time.Time
@@ -187,14 +217,14 @@ func TestPopulateCommits(t *testing.T) {
 	set := map[string]struct{}{target: {}}
 
 	t.Run("not a repo", func(t *testing.T) {
-		_, err := populateCommits(set, t.TempDir(), currentWindow)
+		_, err := populateCommits(set, t.TempDir(), currentWindow, false)
 		assert.Error(t, err)
 	})
 
 	t.Run("empty repo", func(t *testing.T) {
 		dir, _ := initRepo(t)
 
-		commits, err := populateCommits(set, dir, currentWindow)
+		commits, err := populateCommits(set, dir, currentWindow, false)
 		assert.ErrorIs(t, err, errEmptyRepo)
 		assert.MapEqual(t, countByDay(commits), map[int]int{})
 	})
@@ -210,7 +240,7 @@ func TestPopulateCommits(t *testing.T) {
 		commitAs(t, repo, "other@example.com", fixedNow.AddDate(0, 0, -1))
 		commitAs(t, repo, target, fixedNow.AddDate(0, 0, -daysAgoInRange))
 
-		commits, err := populateCommits(set, dir, currentWindow)
+		commits, err := populateCommits(set, dir, currentWindow, false)
 		assert.NoError(t, err)
 		assert.MapEqual(t, countByDay(commits), map[int]int{daysAgoInRange + calcOffset(fixedNow): 1})
 	})
@@ -221,7 +251,7 @@ func TestPopulateCommits(t *testing.T) {
 		commitAs(t, repo, target, fixedNow.Add(-1*time.Hour))
 
 		key := calcOffset(fixedNow)
-		commits, err := populateCommits(set, dir, currentWindow)
+		commits, err := populateCommits(set, dir, currentWindow, false)
 		assert.NoError(t, err)
 		assert.MapEqual(t, countByDay(commits), map[int]int{key: 2})
 	})
@@ -235,7 +265,7 @@ func TestGetCommitsFromRepositoriesBy(t *testing.T) {
 	}
 
 	repos := []string{dir, t.TempDir(), dir}
-	got := getCommitsFromRepositoriesBy([]string{"ME@example.com"}, repos, currentWindow)
+	got := getCommitsFromRepositoriesBy([]string{"ME@example.com"}, repos, currentWindow, false)
 
 	want := make(map[int]int, DefaultDays)
 	for k := range DefaultDays {
@@ -259,7 +289,7 @@ func TestStats(t *testing.T) {
 	const todayEscape = "\033[1;37;45m"
 
 	out := &bytes.Buffer{}
-	Stats([]string{"me@example.com"}, nil, fixedNow, 0, DefaultDays, out)
+	Stats([]string{"me@example.com"}, nil, fixedNow, 0, DefaultDays, false, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	assert.RequireEqual(t, len(lines), 8, "lines (month header + 7 weekdays)")
@@ -317,7 +347,7 @@ func TestPopulateCommitPages(t *testing.T) {
 				if days, ok := c.daysBeforeEnd[back]; ok {
 					want[days+offset] = 1
 				}
-				got, err := populateCommits(set, dir, newWindow(fixedNow, back, DefaultDays))
+				got, err := populateCommits(set, dir, newWindow(fixedNow, back, DefaultDays), false)
 				assert.NoError(t, err)
 				assert.MapEqual(t, countByDay(got), want, "back %d", back)
 			}
@@ -327,7 +357,7 @@ func TestPopulateCommitPages(t *testing.T) {
 
 func TestStatsOlderPage(t *testing.T) {
 	out := &bytes.Buffer{}
-	Stats([]string{"me@example.com"}, nil, fixedNow, 1, DefaultDays, out)
+	Stats([]string{"me@example.com"}, nil, fixedNow, 1, DefaultDays, false, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	assert.RequireEqual(t, len(lines), 9, "lines (date range + month header + 7 weekdays)")
@@ -341,7 +371,7 @@ func TestGetCommitsKeepsOldestDays(t *testing.T) {
 	dir, repo := initRepo(t)
 	commitAs(t, repo, target, fixedNow.AddDate(0, 0, -(DefaultDays-1)))
 
-	got := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow)
+	got := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false)
 	assert.Equal(t, got[DefaultDays-1+calcOffset(fixedNow)], 1)
 }
 
@@ -357,11 +387,11 @@ func TestPartialHistoryIsCounted(t *testing.T) {
 	assert.NoError(t, os.Remove(filepath.Join(dir, ".git", "objects", hash[:2], hash[2:])))
 
 	key := 1 + calcOffset(fixedNow)
-	commits, err := populateCommits(map[string]struct{}{target: {}}, dir, currentWindow)
+	commits, err := populateCommits(map[string]struct{}{target: {}}, dir, currentWindow, false)
 	assert.Error(t, err)
 	assert.MapEqual(t, countByDay(commits), map[int]int{key: 1})
 
-	got := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow)
+	got := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false)
 	assert.Equal(t, got[key], 1)
 }
 
@@ -380,7 +410,7 @@ func TestGetCommitsFromManyRepositories(t *testing.T) {
 		repos = append(repos, dir)
 	}
 
-	got := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow)
+	got := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false)
 	assert.MapEqual(t, got, want)
 }
 
@@ -410,7 +440,7 @@ func TestWarningsFollowRepoOrder(t *testing.T) {
 		}
 	}
 
-	getCommitsFromRepositoriesBy([]string{"me@example.com"}, repos, currentWindow)
+	getCommitsFromRepositoriesBy([]string{"me@example.com"}, repos, currentWindow, false)
 
 	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
 	assert.RequireEqual(t, len(lines), len(want), "warnings")
@@ -449,7 +479,7 @@ func BenchmarkGetCommits(b *testing.B) {
 	}
 
 	for b.Loop() {
-		getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow)
+		getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false)
 	}
 }
 
@@ -471,7 +501,7 @@ func TestPopulateCommitsHonoursDays(t *testing.T) {
 			commitAs(t, repo, target, fixedNow.AddDate(0, 0, -days))
 			commitAs(t, repo, target, fixedNow.AddDate(0, 0, -(days-1)))
 
-			got, err := populateCommits(set, dir, newWindow(fixedNow, 0, days))
+			got, err := populateCommits(set, dir, newWindow(fixedNow, 0, days), false)
 			assert.NoError(t, err)
 			assert.MapEqual(t, countByDay(got), map[int]int{days - 1 + offset: 1})
 		})
@@ -493,7 +523,7 @@ func TestStatsGrid(t *testing.T) {
 				}
 
 				out := &bytes.Buffer{}
-				Stats([]string{target}, []string{dir}, now, 0, days, out)
+				Stats([]string{target}, []string{dir}, now, 0, days, false, out)
 
 				lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 				if days != DefaultDays {
@@ -533,7 +563,7 @@ func TestSharedCommitsAreCountedOnce(t *testing.T) {
 	commitAs(t, repoA, target, fixedNow.AddDate(0, 0, -2))
 	commitAs(t, repoB, target, fixedNow.AddDate(0, 0, -1))
 
-	got := getCommitsFromRepositoriesBy([]string{target}, []string{dirA, dirB}, currentWindow)
+	got := getCommitsFromRepositoriesBy([]string{target}, []string{dirA, dirB}, currentWindow, false)
 
 	want := initialCommitMap(DefaultDays - 1)
 	offset := calcOffset(fixedNow)
@@ -549,4 +579,120 @@ func countByDay(commits map[plumbing.Hash]int) map[int]int {
 		days[day]++
 	}
 	return days
+}
+
+func TestPopulateCommitsAllBranches(t *testing.T) {
+	set := map[string]struct{}{"me@example.com": {}}
+
+	testCases := []struct {
+		name    string
+		setup   func(t *testing.T, repo *git.Repository)
+		off, on int
+		offErr  error
+		onErr   error
+	}{
+		{
+			// The merge's first parent is already visited through HEAD, so
+			// f1 is only found if the walk carries on to the second parent.
+			name: "merge on a remote branch",
+			setup: func(t *testing.T, repo *git.Repository) {
+				base := commitWithParents(t, repo, "base")
+				branch := currentBranch(t, repo)
+				f1 := commitWithParents(t, repo, "f1", base)
+				m1 := commitWithParents(t, repo, "m1", base)
+				merge := commitWithParents(t, repo, "merge", m1, f1)
+				setRef(t, repo, branch, m1)
+				setRef(t, repo, "refs/remotes/origin/dev", merge)
+			},
+			off: 2,
+			on:  4,
+		},
+		{
+			name: "stash, tag and note are ignored",
+			setup: func(t *testing.T, repo *git.Repository) {
+				base := commitWithParents(t, repo, "base")
+				branch := currentBranch(t, repo)
+				extra := commitWithParents(t, repo, "extra", base)
+				setRef(t, repo, branch, base)
+				setRef(t, repo, "refs/stash", extra)
+				setRef(t, repo, "refs/tags/v1", extra)
+				setRef(t, repo, "refs/notes/commits", extra)
+			},
+			off: 1,
+			on:  1,
+		},
+		{
+			name: "detached HEAD",
+			setup: func(t *testing.T, repo *git.Repository) {
+				base := commitWithParents(t, repo, "base")
+				branch := currentBranch(t, repo)
+				detached := commitWithParents(t, repo, "detached", base)
+				setRef(t, repo, branch, base)
+				setRef(t, repo, "HEAD", detached)
+			},
+			off: 2,
+			on:  2,
+		},
+		{
+			name: "unborn HEAD",
+			setup: func(t *testing.T, repo *git.Repository) {
+				commitWithParents(t, repo, "base")
+				head := plumbing.NewSymbolicReference(plumbing.HEAD, "refs/heads/new")
+				assert.NoError(t, repo.Storer.SetReference(head), "SetReference")
+			},
+			off:    0,
+			on:     1,
+			offErr: errEmptyRepo,
+		},
+		{
+			name: "symbolic origin/HEAD is skipped",
+			setup: func(t *testing.T, repo *git.Repository) {
+				base := commitWithParents(t, repo, "base")
+				setRef(t, repo, "refs/remotes/origin/main", base)
+				originHead := plumbing.NewSymbolicReference("refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+				assert.NoError(t, repo.Storer.SetReference(originHead), "SetReference")
+			},
+			off: 1,
+			on:  1,
+		},
+		{
+			name:   "empty repo",
+			setup:  func(*testing.T, *git.Repository) {},
+			offErr: errEmptyRepo,
+			onErr:  errEmptyRepo,
+		},
+	}
+
+	for _, c := range testCases {
+		t.Run(c.name, func(t *testing.T) {
+			dir, repo := initRepo(t)
+			c.setup(t, repo)
+
+			off, err := populateCommits(set, dir, currentWindow, false)
+			assert.ErrorIs(t, err, c.offErr, "flag off")
+			assert.Equal(t, len(off), c.off, "flag off")
+
+			on, err := populateCommits(set, dir, currentWindow, true)
+			assert.ErrorIs(t, err, c.onErr, "flag on")
+			assert.Equal(t, len(on), c.on, "flag on")
+		})
+	}
+}
+
+func TestBrokenBranchDoesNotHideOthers(t *testing.T) {
+	dir, repo := initRepo(t)
+	base := commitWithParents(t, repo, "base")
+	branch := currentBranch(t, repo)
+	bad := commitWithParents(t, repo, "bad", base)
+	good := commitWithParents(t, repo, "good", base)
+	setRef(t, repo, branch, base)
+	setRef(t, repo, "refs/heads/a-bad", bad)
+	setRef(t, repo, "refs/heads/z-good", good)
+
+	hash := bad.String()
+	assert.NoError(t, os.Remove(filepath.Join(dir, ".git", "objects", hash[:2], hash[2:])))
+
+	commits, err := populateCommits(map[string]struct{}{"me@example.com": {}}, dir, currentWindow, true)
+	assert.ErrorIs(t, err, plumbing.ErrObjectNotFound)
+	assert.Equal(t, len(commits), 2, "base and good")
 }

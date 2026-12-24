@@ -77,32 +77,83 @@ func countDaysSinceDate(date, now time.Time, maxDays int) int {
 	return days
 }
 
-func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window) (map[plumbing.Hash]int, error) {
-	commits := make(map[plumbing.Hash]int)
+func branchTips(repo *git.Repository, allBranches bool) ([]plumbing.Hash, error) {
+	var tips []plumbing.Hash
+
+	head, err := repo.Head()
+	switch {
+	case err == nil:
+		tips = append(tips, head.Hash())
+	case !errors.Is(err, plumbing.ErrReferenceNotFound):
+		return nil, err
+	}
+
+	if allBranches {
+		iterator, err := repo.References()
+		if err != nil {
+			return nil, err
+		}
+		defer iterator.Close()
+
+		err = iterator.ForEach(func(ref *plumbing.Reference) error {
+			if ref.Type() != plumbing.HashReference {
+				return nil
+			}
+
+			if ref.Name().IsBranch() || ref.Name().IsRemote() {
+				tips = append(tips, ref.Hash())
+			}
+
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if len(tips) == 0 {
+		return nil, errEmptyRepo
+	}
+
+	return tips, nil
+}
+
+func walkFrom(repo *git.Repository, tip plumbing.Hash, visited map[plumbing.Hash]bool, visitFunc func(*object.Commit) error) error {
+	commit, err := repo.CommitObject(tip)
+	if err != nil {
+		return err
+	}
+
+	iterator := object.NewCommitPreorderIter(commit, visited, nil)
+	defer iterator.Close()
+
+	return iterator.ForEach(visitFunc)
+}
+
+func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window, allBranches bool) (map[plumbing.Hash]int, error) {
 	repo, err := git.PlainOpen(repoPath)
 	if err != nil {
 		return nil, err
 	}
 
-	ref, err := repo.Head()
+	tips, err := branchTips(repo, allBranches)
 	if err != nil {
-		if errors.Is(err, plumbing.ErrReferenceNotFound) {
-			return commits, errEmptyRepo
-		}
 		return nil, err
 	}
 
+	commits := make(map[plumbing.Hash]int)
+	visited := make(map[plumbing.Hash]bool)
 	since := getBeginningOfDay(w.end).AddDate(0, 0, -(w.oldestDay() + 7))
-	iterator, err := repo.Log(&git.LogOptions{From: ref.Hash(),
-		Since: &since})
-	if err != nil {
-		return nil, err
-	}
-	defer iterator.Close()
-
 	offset := calcOffset(w.end)
 	endDay := getBeginningOfDay(w.end)
-	err = iterator.ForEach(func(c *object.Commit) error {
+
+	visitFunc := func(c *object.Commit) error {
+		visited[c.Hash] = true
+
+		if c.Committer.When.Before(since) {
+			return nil
+		}
+
 		if _, ok := lowercaseEmailsSet[strings.ToLower(c.Author.Email)]; !ok {
 			return nil
 		}
@@ -118,9 +169,20 @@ func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w 
 
 		commits[c.Hash] = daysAgo + offset
 		return nil
-	})
+	}
 
-	return commits, err
+	var firstErr error
+	for _, tip := range tips {
+		if visited[tip] {
+			continue
+		}
+
+		if err := walkFrom(repo, tip, visited, visitFunc); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+
+	return commits, firstErr
 }
 
 func initialCommitMap(daysInMap int) map[int]int {
@@ -141,7 +203,7 @@ func mergeCommits(total map[int]int, seen map[plumbing.Hash]struct{}, repo map[p
 	}
 }
 
-func getCommitsFromRepositoriesBy(emails []string, repos []string, w window) map[int]int {
+func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, allBranches bool) map[int]int {
 	lowercaseEmailsSet := make(map[string]struct{}, len(emails))
 	for _, email := range emails {
 		lowercaseEmailsSet[strings.ToLower(email)] = struct{}{}
@@ -153,7 +215,7 @@ func getCommitsFromRepositoriesBy(emails []string, repos []string, w window) map
 	group.SetLimit(maxScanWorkers)
 	for i, path := range repos {
 		group.Go(func() error {
-			commits, err := populateCommits(lowercaseEmailsSet, path, w)
+			commits, err := populateCommits(lowercaseEmailsSet, path, w, allBranches)
 			results[i] = repoResult{commits: commits, err: err}
 			return nil
 		})
@@ -290,8 +352,8 @@ func printCommitStats(out io.Writer, commits map[int]int, w window) {
 	printCells(out, cols, w)
 }
 
-func Stats(emails []string, repos []string, now time.Time, back, days int, out io.Writer) {
+func Stats(emails []string, repos []string, now time.Time, back, days int, allBranches bool, out io.Writer) {
 	w := newWindow(now, back, days)
-	commits := getCommitsFromRepositoriesBy(emails, repos, w)
+	commits := getCommitsFromRepositoriesBy(emails, repos, w, allBranches)
 	printCommitStats(out, commits, w)
 }
