@@ -36,7 +36,7 @@ type window struct {
 }
 
 type repoResult struct {
-	commits map[int]int
+	commits map[plumbing.Hash]int
 	err     error
 }
 
@@ -77,8 +77,8 @@ func countDaysSinceDate(date, now time.Time, maxDays int) int {
 	return days
 }
 
-func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window) (map[int]int, error) {
-	commits := make(map[int]int)
+func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window) (map[plumbing.Hash]int, error) {
+	commits := make(map[plumbing.Hash]int)
 	repo, err := git.PlainOpen(repoPath)
 	if err != nil {
 		return nil, err
@@ -116,7 +116,7 @@ func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w 
 			return nil
 		}
 
-		commits[daysAgo+offset]++
+		commits[c.Hash] = daysAgo + offset
 		return nil
 	})
 
@@ -131,9 +131,13 @@ func initialCommitMap(daysInMap int) map[int]int {
 	return commits
 }
 
-func mergeCommits(total, repo map[int]int) {
-	for day, count := range repo {
-		total[day] += count
+func mergeCommits(total map[int]int, seen map[plumbing.Hash]struct{}, repo map[plumbing.Hash]int) {
+	for hash, day := range repo {
+		if _, ok := seen[hash]; ok {
+			continue
+		}
+		seen[hash] = struct{}{}
+		total[day]++
 	}
 }
 
@@ -157,6 +161,7 @@ func getCommitsFromRepositoriesBy(emails []string, repos []string, w window) map
 	_ = group.Wait()
 
 	commits := initialCommitMap(w.oldestDay())
+	seen := make(map[plumbing.Hash]struct{})
 
 	for i, result := range results {
 		switch {
@@ -165,7 +170,7 @@ func getCommitsFromRepositoriesBy(emails []string, repos []string, w window) map
 		case result.err != nil:
 			slog.Warn("Could not access repo "+repos[i], "error", result.err)
 		}
-		mergeCommits(commits, result.commits)
+		mergeCommits(commits, seen, result.commits)
 	}
 
 	return commits
