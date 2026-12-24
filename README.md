@@ -21,6 +21,7 @@ commits by day. Repositories are added once and stored for later use.
 - Skips configurable folder names, `node_modules` and `vendor` by default
 - Filters commits by author email, ignoring case, defaulting to your global Git email
 - Combines commits from several author emails you save
+- Optionally counts commits on every local and remote-tracking branch
 
 ## Requirements
 
@@ -135,6 +136,17 @@ configuration are not read.
 A commit found in more than one saved repository, such as two clones of the same
 project, is counted once. Commits are matched by hash, so rebased or
 cherry-picked copies are counted separately.
+
+By default, only the history of the checked-out branch is counted. To include
+every local and remote-tracking branch, pass `-all-branches`:
+
+```sh
+go run . -all-branches
+```
+
+Remote branches are read as of your last `git fetch`. Stashes and tags are not
+included. Squashed or rebased work can be counted twice while the original
+branch still exists, because the new commits have different hashes.
 
 To see older commits, pass `-back` with the number of six-month periods to go
 back, from 0 (the default) to 20:
