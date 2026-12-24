@@ -21,6 +21,7 @@ type Options struct {
 	AddEmail        string
 	RemoveEmail     string
 	Days            int
+	AllBranches     bool
 }
 
 func (o Options) Validate() error {
@@ -83,6 +84,7 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	flags.StringVar(&opts.AddEmail, "add-email", "", "save an extra author email to count (case is ignored)")
 	flags.StringVar(&opts.RemoveEmail, "remove-email", "", "remove a saved author email")
 	flags.IntVar(&opts.Days, "days", stat.DefaultDays, "number of days to show, counting today (1 to 366); cannot be combined with -back")
+	flags.BoolVar(&opts.AllBranches, "all-branches", false, "count commits on all local and remote-tracking branches, not just the checked-out one")
 	flags.Usage = func() {
 		fmt.Fprintf(errOut, "Usage: go-git-local-stats [options]\n\n")
 		flags.PrintDefaults()

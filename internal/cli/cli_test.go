@@ -231,3 +231,20 @@ func TestParseOptionsRejectsInvalidDays(t *testing.T) {
 		assert.Equal(t, errOut.String(), c.want, "%v", c.args)
 	}
 }
+
+func TestParseOptionsAllBranches(t *testing.T) {
+	for _, c := range []struct {
+		args     []string
+		want     bool
+		wantBack int
+	}{
+		{nil, false, 0},
+		{[]string{"-all-branches"}, true, 0},
+		{[]string{"-all-branches", "-back", "1"}, true, 1},
+	} {
+		opts, err := ParseOptions(c.args, &bytes.Buffer{})
+		assert.NoError(t, err, "%v", c.args)
+		assert.Equal(t, opts.AllBranches, c.want, "%v", c.args)
+		assert.Equal(t, opts.Back, c.wantBack, "%v", c.args)
+	}
+}

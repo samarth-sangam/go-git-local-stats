@@ -88,6 +88,29 @@ func branchTips(repo *git.Repository, allBranches bool) ([]plumbing.Hash, error)
 		return nil, err
 	}
 
+	if allBranches {
+		iterator, err := repo.References()
+		if err != nil {
+			return nil, err
+		}
+		defer iterator.Close()
+
+		err = iterator.ForEach(func(ref *plumbing.Reference) error {
+			if ref.Type() != plumbing.HashReference {
+				return nil
+			}
+
+			if ref.Name().IsBranch() || ref.Name().IsRemote() {
+				tips = append(tips, ref.Hash())
+			}
+
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	if len(tips) == 0 {
 		return nil, errEmptyRepo
 	}
@@ -107,13 +130,13 @@ func walkFrom(repo *git.Repository, tip plumbing.Hash, visited map[plumbing.Hash
 	return iterator.ForEach(visitFunc)
 }
 
-func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window) (map[plumbing.Hash]int, error) {
+func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window, allBranches bool) (map[plumbing.Hash]int, error) {
 	repo, err := git.PlainOpen(repoPath)
 	if err != nil {
 		return nil, err
 	}
 
-	tips, err := branchTips(repo, false)
+	tips, err := branchTips(repo, allBranches)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +203,7 @@ func mergeCommits(total map[int]int, seen map[plumbing.Hash]struct{}, repo map[p
 	}
 }
 
-func getCommitsFromRepositoriesBy(emails []string, repos []string, w window) map[int]int {
+func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, allBranches bool) map[int]int {
 	lowercaseEmailsSet := make(map[string]struct{}, len(emails))
 	for _, email := range emails {
 		lowercaseEmailsSet[strings.ToLower(email)] = struct{}{}
@@ -192,7 +215,7 @@ func getCommitsFromRepositoriesBy(emails []string, repos []string, w window) map
 	group.SetLimit(maxScanWorkers)
 	for i, path := range repos {
 		group.Go(func() error {
-			commits, err := populateCommits(lowercaseEmailsSet, path, w)
+			commits, err := populateCommits(lowercaseEmailsSet, path, w, allBranches)
 			results[i] = repoResult{commits: commits, err: err}
 			return nil
 		})
@@ -329,8 +352,8 @@ func printCommitStats(out io.Writer, commits map[int]int, w window) {
 	printCells(out, cols, w)
 }
 
-func Stats(emails []string, repos []string, now time.Time, back, days int, out io.Writer) {
+func Stats(emails []string, repos []string, now time.Time, back, days int, allBranches bool, out io.Writer) {
 	w := newWindow(now, back, days)
-	commits := getCommitsFromRepositoriesBy(emails, repos, w)
+	commits := getCommitsFromRepositoriesBy(emails, repos, w, allBranches)
 	printCommitStats(out, commits, w)
 }
