@@ -11,6 +11,7 @@ commits by day. Repositories are added once and stored for later use.
 
 - Displays a GitHub-style, terminal-based contribution heatmap
 - Aggregates commits from multiple local repositories
+- Counts a commit once, even if it is in several saved repositories
 - Recursively discovers Git repositories
 - Prevents duplicate repository entries
 - Pages back through older history in six-month steps
@@ -130,6 +131,10 @@ emails saved with `-add-email` (see [Author emails](#author-emails)). If no
 global email is configured, the saved emails are used on their own; if there are
 none, pass `-email`. Emails set through `[include]` or `[includeIf]` in your Git
 configuration are not read.
+
+A commit found in more than one saved repository, such as two clones of the same
+project, is counted once. Commits are matched by hash, so rebased or
+cherry-picked copies are counted separately.
 
 To see older commits, pass `-back` with the number of six-month periods to go
 back, from 0 (the default) to 20:

@@ -12,6 +12,7 @@ import (
 	_ "time/tzdata" // embed the tz database so location-based cases never depend on the host
 
 	"github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/object"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
@@ -195,7 +196,7 @@ func TestPopulateCommits(t *testing.T) {
 
 		commits, err := populateCommits(set, dir, currentWindow)
 		assert.ErrorIs(t, err, errEmptyRepo)
-		assert.MapEqual(t, commits, map[int]int{})
+		assert.MapEqual(t, countByDay(commits), map[int]int{})
 	})
 
 	t.Run("mixed commits", func(t *testing.T) {
@@ -211,7 +212,7 @@ func TestPopulateCommits(t *testing.T) {
 
 		commits, err := populateCommits(set, dir, currentWindow)
 		assert.NoError(t, err)
-		assert.MapEqual(t, commits, map[int]int{daysAgoInRange + calcOffset(fixedNow): 1})
+		assert.MapEqual(t, countByDay(commits), map[int]int{daysAgoInRange + calcOffset(fixedNow): 1})
 	})
 
 	t.Run("counts several commits on one day", func(t *testing.T) {
@@ -222,7 +223,7 @@ func TestPopulateCommits(t *testing.T) {
 		key := calcOffset(fixedNow)
 		commits, err := populateCommits(set, dir, currentWindow)
 		assert.NoError(t, err)
-		assert.MapEqual(t, commits, map[int]int{key: 2})
+		assert.MapEqual(t, countByDay(commits), map[int]int{key: 2})
 	})
 }
 
@@ -240,7 +241,7 @@ func TestGetCommitsFromRepositoriesBy(t *testing.T) {
 	for k := range DefaultDays {
 		want[k] = 0
 	}
-	want[1+calcOffset(fixedNow)] = 4
+	want[1+calcOffset(fixedNow)] = 2
 
 	assert.MapEqual(t, got, want)
 }
@@ -318,7 +319,7 @@ func TestPopulateCommitPages(t *testing.T) {
 				}
 				got, err := populateCommits(set, dir, newWindow(fixedNow, back, DefaultDays))
 				assert.NoError(t, err)
-				assert.MapEqual(t, got, want, "back %d", back)
+				assert.MapEqual(t, countByDay(got), want, "back %d", back)
 			}
 		})
 	}
@@ -358,7 +359,7 @@ func TestPartialHistoryIsCounted(t *testing.T) {
 	key := 1 + calcOffset(fixedNow)
 	commits, err := populateCommits(map[string]struct{}{target: {}}, dir, currentWindow)
 	assert.Error(t, err)
-	assert.MapEqual(t, commits, map[int]int{key: 1})
+	assert.MapEqual(t, countByDay(commits), map[int]int{key: 1})
 
 	got := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow)
 	assert.Equal(t, got[key], 1)
@@ -373,7 +374,7 @@ func TestGetCommitsFromManyRepositories(t *testing.T) {
 	for i := range 4*maxScanWorkers + 1 {
 		dir, repo := initRepo(t)
 		for range i%3 + 1 {
-			commitAs(t, repo, target, fixedNow.AddDate(0, 0, -(i%5)))
+			commitAs(t, repo, target, fixedNow.AddDate(0, 0, -(i%5)).Add(-time.Duration(i)*time.Second))
 			want[i%5+offset]++
 		}
 		repos = append(repos, dir)
@@ -472,7 +473,7 @@ func TestPopulateCommitsHonoursDays(t *testing.T) {
 
 			got, err := populateCommits(set, dir, newWindow(fixedNow, 0, days))
 			assert.NoError(t, err)
-			assert.MapEqual(t, got, map[int]int{days - 1 + offset: 1})
+			assert.MapEqual(t, countByDay(got), map[int]int{days - 1 + offset: 1})
 		})
 	}
 }
@@ -513,4 +514,39 @@ func TestStatsGrid(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestSharedCommitsAreCountedOnce(t *testing.T) {
+	const target = "me@example.com"
+	dirA, repoA := initRepo(t)
+	dirB, repoB := initRepo(t)
+
+	// Identical arguments in two new repositories give the same commit hash.
+	commitAs(t, repoA, target, fixedNow.AddDate(0, 0, -3))
+	commitAs(t, repoB, target, fixedNow.AddDate(0, 0, -3))
+	headA, err := repoA.Head()
+	assert.NoError(t, err, "Head")
+	headB, err := repoB.Head()
+	assert.NoError(t, err, "Head")
+	assert.RequireEqual(t, headA.Hash(), headB.Hash(), "shared commit")
+
+	commitAs(t, repoA, target, fixedNow.AddDate(0, 0, -2))
+	commitAs(t, repoB, target, fixedNow.AddDate(0, 0, -1))
+
+	got := getCommitsFromRepositoriesBy([]string{target}, []string{dirA, dirB}, currentWindow)
+
+	want := initialCommitMap(DefaultDays - 1)
+	offset := calcOffset(fixedNow)
+	for _, daysAgo := range []int{1, 2, 3} {
+		want[daysAgo+offset] = 1
+	}
+	assert.MapEqual(t, got, want)
+}
+
+func countByDay(commits map[plumbing.Hash]int) map[int]int {
+	days := make(map[int]int)
+	for _, day := range commits {
+		days[day]++
+	}
+	return days
 }
