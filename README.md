@@ -22,6 +22,7 @@ commits by day. Repositories are added once and stored for later use.
 - Filters commits by author email, ignoring case, defaulting to your global Git email
 - Combines commits from several author emails you save
 - Optionally counts commits on every local and remote-tracking branch
+- Summarizes total commits, active days, streaks and your busiest day
 
 ## Requirements
 
@@ -174,6 +175,19 @@ date range above the heatmap, since short ranges may not show a month name.
 Each week is four characters wide, so 366 days needs a terminal about 221
 columns wide, compared with 117 for the default. Rows wrap in narrower
 terminals.
+
+A summary is printed below the heatmap:
+
+```text
+24 commits on 5 of 184 days
+Current streak: 2 days | Longest streak: 2 days
+Busiest day: 2026-09-11 (12 commits)
+```
+
+A streak is a run of days with at least one commit. If you have not committed
+yet today, the current streak counts up to yesterday. Streaks only cover the
+displayed period, so `-days 7` never shows more than 7. The current streak is
+not shown with `-back`. If two days tie for busiest, the most recent is shown.
 
 ## Author emails
 
