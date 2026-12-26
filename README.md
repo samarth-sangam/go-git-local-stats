@@ -81,8 +81,8 @@ For a built executable:
 ./go-git-local-stats -add /path/to/projects
 ```
 
-The tool detects Git repositories, including linked worktrees and submodules,
-and prints each one it finds. Repository paths are added to
+The tool detects Git repositories, including linked worktrees, submodules and
+bare repositories, and prints each one it finds. Repository paths are added to
 `~/.go-git-local-stats`. Existing entries are retained, and duplicates are
 removed.
 

@@ -510,3 +510,80 @@ func TestCacheFolderAddsGitFileRepositoryDirectly(t *testing.T) {
 	assert.NoError(t, CacheFolder(root, io.Discard))
 	assert.SliceEqual(t, savedConfig(t).Repositories, []string{root})
 }
+
+func initBare(t *testing.T, path string) {
+	t.Helper()
+	repo, err := git.PlainInit(path, true)
+	assert.NoError(t, err)
+	assert.NoError(t, repo.Close())
+}
+
+func TestBareRepositoriesAreFound(t *testing.T) {
+	root := t.TempDir()
+	bare := filepath.Join(root, "bare.git")
+	initBare(t, bare)
+	initBare(t, filepath.Join(root, "vendor", "lib.git"))
+	assert.NoError(t, os.MkdirAll(filepath.Join(bare, "worktree", ".git"), 0755))
+	assert.NoError(t, os.MkdirAll(filepath.Join(root, "z", ".git"), 0755))
+
+	got, err := GetRepositoriesRecursively(root, config.DefaultExclude(), io.Discard)
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got, []string{
+		bare,
+		filepath.Join(bare, "worktree"),
+		filepath.Join(root, "z"),
+	})
+}
+
+func TestBareRepositoryWithWorktreeConfig(t *testing.T) {
+	root := t.TempDir()
+	initBare(t, root)
+	settings := "[core]\n\trepositoryformatversion = 1\n[extensions]\n\tworktreeConfig = true\n"
+	assert.NoError(t, os.WriteFile(filepath.Join(root, "config"), []byte(settings), 0600))
+	assert.NoError(t, os.WriteFile(filepath.Join(root, "config.worktree"), []byte("[core]\n\tbare = true\n"), 0600))
+
+	got, err := GetRepositoriesRecursively(root, nil, io.Discard)
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got, []string{root})
+}
+
+func TestNonBareGitDataIsNotFound(t *testing.T) {
+	root := t.TempDir()
+
+	store := filepath.Join(root, "store")
+	initBare(t, store)
+	assert.NoError(t, os.WriteFile(filepath.Join(store, "config"), []byte("[core]\n\tbare = false\n"), 0600))
+
+	project := filepath.Join(root, "project")
+	assert.NoError(t, os.MkdirAll(filepath.Join(project, "refs"), 0755))
+	assert.NoError(t, os.WriteFile(filepath.Join(project, "HEAD"), nil, 0600))
+	logs := captureLogs(t)
+
+	got, err := GetRepositoriesRecursively(root, nil, io.Discard)
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got, []string{})
+	assert.Equal(t, logs.String(), "", "warnings")
+}
+
+func TestBrokenBareRepositoryIsSkipped(t *testing.T) {
+	root := t.TempDir()
+	broken := filepath.Join(root, "broken.git")
+	initBare(t, broken)
+	assert.NoError(t, os.WriteFile(filepath.Join(broken, "config"), []byte("[core\n"), 0600))
+	assert.NoError(t, os.MkdirAll(filepath.Join(root, "z", ".git"), 0755))
+	logs := captureLogs(t)
+
+	got, err := GetRepositoriesRecursively(root, nil, io.Discard)
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got, []string{filepath.Join(root, "z")})
+	assert.Contains(t, logs.String(), "Skipping repository "+broken)
+}
+
+func TestCacheFolderAddsBareRepositoryDirectly(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := filepath.Join(t.TempDir(), "bare.git")
+	initBare(t, root)
+
+	assert.NoError(t, CacheFolder(root, io.Discard))
+	assert.SliceEqual(t, savedConfig(t).Repositories, []string{root})
+}
