@@ -198,8 +198,8 @@ date range above the heatmap, since short ranges may not show a month name.
 
 `-days` cannot be combined with `-back`, which always moves in 26-week steps.
 
-Each week is four characters wide, so 366 days needs a terminal about 221
-columns wide, compared with 117 for the default. Rows wrap in narrower
+Each week is four characters wide, so 366 days needs a terminal up to 221
+columns wide, compared with up to 117 for the default. Rows wrap in narrower
 terminals.
 
 To scroll sideways instead, keep the colors and pipe to `less`:

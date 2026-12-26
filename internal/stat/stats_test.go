@@ -488,9 +488,24 @@ func BenchmarkGetCommits(b *testing.B) {
 }
 
 func TestWindowColumns(t *testing.T) {
-	for days, want := range map[int]int{1: 1, 7: 2, DefaultDays: 28, 366: 54} {
-		w := newWindow(fixedNow, 0, days)
-		assert.Equal(t, w.columns(), want, "days %d", days)
+	sunday, saturday := fixedNow, fixedNow.AddDate(0, 0, -1)
+
+	for _, c := range []struct {
+		now        time.Time
+		days, want int
+	}{
+		{sunday, 1, 1},
+		{sunday, 7, 2},
+		{sunday, DefaultDays, 28},
+		{sunday, MaxDays, 54},
+		{saturday, 1, 1},
+		{saturday, 7, 1},
+		{saturday, 8, 2},
+		{saturday, DefaultDays, 27},
+		{saturday, MaxDays, 53},
+	} {
+		w := newWindow(c.now, 0, c.days)
+		assert.Equal(t, w.columns(), c.want, "%s, %d days", c.now.Weekday(), c.days)
 	}
 }
 
@@ -518,8 +533,15 @@ func TestStatsGrid(t *testing.T) {
 	const todayEscape = "\033[1;37;45m"
 	const oldestCell = "\033[1;30;43m  7 " + reset
 
-	for _, now := range []time.Time{fixedNow, fixedNow.AddDate(0, 0, -1)} {
-		for days, columns := range map[int]int{1: 1, 7: 2, DefaultDays: 28, MaxDays: 54} {
+	for _, c := range []struct {
+		now     time.Time
+		columns map[int]int
+	}{
+		{fixedNow, map[int]int{1: 1, 7: 2, DefaultDays: 28, MaxDays: 54}},
+		{fixedNow.AddDate(0, 0, -1), map[int]int{1: 1, 7: 1, DefaultDays: 27, MaxDays: 53}},
+	} {
+		now := c.now
+		for days, columns := range c.columns {
 			t.Run(fmt.Sprintf("%s %d days", now.Weekday(), days), func(t *testing.T) {
 				dir, repo := initRepo(t)
 				for range 7 {
