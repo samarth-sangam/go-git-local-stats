@@ -81,9 +81,14 @@ For a built executable:
 ./go-git-local-stats -add /path/to/projects
 ```
 
-The tool detects directories containing `.git` and prints each repository it
-finds. Repository paths are added to `~/.go-git-local-stats`. Existing entries
-are retained, and duplicates are removed.
+The tool detects Git repositories, including linked worktrees and submodules,
+and prints each one it finds. Repository paths are added to
+`~/.go-git-local-stats`. Existing entries are retained, and duplicates are
+removed.
+
+A worktree or submodule whose Git data is missing is skipped with a warning.
+Commits on a worktree's checked-out branch are counted without `-all-branches`.
+If you delete a worktree, use `-remove` to take it off the saved list.
 
 Folders that cannot be read are skipped with a warning, and the rest are still
 added. If the folder you pass to `-add` cannot be read, nothing is added. That

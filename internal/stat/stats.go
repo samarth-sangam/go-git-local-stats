@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/object"
+	"github.com/samarth-sangam/go-git-local-stats/internal/gitrepo"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -132,14 +132,11 @@ func walkFrom(repo *git.Repository, tip plumbing.Hash, visited map[plumbing.Hash
 }
 
 func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window, allBranches bool) (map[plumbing.Hash]int, error) {
-	realPath, err := filepath.EvalSymlinks(repoPath)
+	repo, err := gitrepo.Open(repoPath)
 	if err != nil {
 		return nil, err
 	}
-	repo, err := git.PlainOpen(realPath)
-	if err != nil {
-		return nil, err
-	}
+	defer repo.Close()
 
 	tips, err := branchTips(repo, allBranches)
 	if err != nil {
