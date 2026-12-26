@@ -27,6 +27,7 @@ commits by day. Repositories are added once and stored for later use.
 - Optionally breaks the total down by repository
 - Optionally prints the stats as JSON for scripts
 - Prints plain text when piped or redirected, and respects `NO_COLOR`
+- Fits the heatmap to the width of your terminal
 
 ## Requirements
 
@@ -199,10 +200,11 @@ date range above the heatmap, since short ranges may not show a month name.
 `-days` cannot be combined with `-back`, which always moves in 26-week steps.
 
 Each week is four characters wide, so 366 days needs a terminal up to 221
-columns wide, compared with up to 117 for the default. Rows wrap in narrower
-terminals.
+columns wide, compared with up to 117 for the default. In a narrower terminal,
+only the latest weeks that fit are drawn, and a line above the heatmap says how
+many. The summary, `-by-repo` and `-json` still cover the whole period.
 
-To scroll sideways instead, keep the colors and pipe to `less`:
+To see every week, scroll sideways: keep the colors and pipe to `less`:
 
 ```sh
 go run . -days 366 -color always | less -RS
