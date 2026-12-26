@@ -356,4 +356,5 @@ func Stats(emails []string, repos []string, now time.Time, back, days int, allBr
 	w := newWindow(now, back, days)
 	commits := getCommitsFromRepositoriesBy(emails, repos, w, allBranches)
 	printCommitStats(out, commits, w)
+	printSummary(out, summarize(commits, w), w)
 }
