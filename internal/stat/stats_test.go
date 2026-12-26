@@ -696,3 +696,18 @@ func TestBrokenBranchDoesNotHideOthers(t *testing.T) {
 	assert.ErrorIs(t, err, plumbing.ErrObjectNotFound)
 	assert.Equal(t, len(commits), 2, "base and good")
 }
+
+func TestSymlinkedRepositoryIsCounted(t *testing.T) {
+	const target = "me@example.com"
+	dir, repo := initRepo(t)
+	commitAs(t, repo, target, fixedNow.Add(-time.Hour))
+
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skipf("cannot create symlinks here: %v", err)
+	}
+
+	got, err := populateCommits(map[string]struct{}{target: {}}, link, currentWindow, false)
+	assert.NoError(t, err)
+	assert.Equal(t, len(got), 1, "commits")
+}
