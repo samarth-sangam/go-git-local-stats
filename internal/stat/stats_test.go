@@ -265,7 +265,7 @@ func TestGetCommitsFromRepositoriesBy(t *testing.T) {
 	}
 
 	repos := []string{dir, t.TempDir(), dir}
-	got := getCommitsFromRepositoriesBy([]string{"ME@example.com"}, repos, currentWindow, false)
+	got, counts := getCommitsFromRepositoriesBy([]string{"ME@example.com"}, repos, currentWindow, false)
 
 	want := make(map[int]int, DefaultDays)
 	for k := range DefaultDays {
@@ -273,6 +273,7 @@ func TestGetCommitsFromRepositoriesBy(t *testing.T) {
 	}
 	want[1+calcOffset(fixedNow)] = 2
 
+	assert.SliceEqual(t, counts, []int{2, 0, 0})
 	assert.MapEqual(t, got, want)
 }
 
@@ -289,7 +290,8 @@ func TestStats(t *testing.T) {
 	const todayEscape = "\033[1;37;45m"
 
 	out := &bytes.Buffer{}
-	Stats([]string{"me@example.com"}, nil, fixedNow, 0, DefaultDays, false, out)
+	opts := Options{Back: 0, Days: DefaultDays, AllBranches: false}
+	Stats([]string{"me@example.com"}, nil, fixedNow, opts, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	assert.RequireEqual(t, len(lines), 10, "lines (month header + 7 weekdays + blank + summary)")
@@ -357,7 +359,8 @@ func TestPopulateCommitPages(t *testing.T) {
 
 func TestStatsOlderPage(t *testing.T) {
 	out := &bytes.Buffer{}
-	Stats([]string{"me@example.com"}, nil, fixedNow, 1, DefaultDays, false, out)
+	opts := Options{Days: DefaultDays, Back: 1, AllBranches: false}
+	Stats([]string{"me@example.com"}, nil, fixedNow, opts, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	assert.RequireEqual(t, len(lines), 11, "lines (date range + month header + 7 weekdays + blank + summary)")
@@ -371,7 +374,7 @@ func TestGetCommitsKeepsOldestDays(t *testing.T) {
 	dir, repo := initRepo(t)
 	commitAs(t, repo, target, fixedNow.AddDate(0, 0, -(DefaultDays-1)))
 
-	got := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false)
+	got, _ := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false)
 	assert.Equal(t, got[DefaultDays-1+calcOffset(fixedNow)], 1)
 }
 
@@ -391,8 +394,9 @@ func TestPartialHistoryIsCounted(t *testing.T) {
 	assert.Error(t, err)
 	assert.MapEqual(t, countByDay(commits), map[int]int{key: 1})
 
-	got := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false)
+	got, counts := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false)
 	assert.Equal(t, got[key], 1)
+	assert.SliceEqual(t, counts, []int{1})
 }
 
 func TestGetCommitsFromManyRepositories(t *testing.T) {
@@ -410,7 +414,7 @@ func TestGetCommitsFromManyRepositories(t *testing.T) {
 		repos = append(repos, dir)
 	}
 
-	got := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false)
+	got, _ := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false)
 	assert.MapEqual(t, got, want)
 }
 
@@ -523,7 +527,8 @@ func TestStatsGrid(t *testing.T) {
 				}
 
 				out := &bytes.Buffer{}
-				Stats([]string{target}, []string{dir}, now, 0, days, false, out)
+				opts := Options{Days: days, Back: 0, AllBranches: false}
+				Stats([]string{target}, []string{dir}, now, opts, out)
 
 				lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 				if days != DefaultDays {
@@ -563,14 +568,17 @@ func TestSharedCommitsAreCountedOnce(t *testing.T) {
 	commitAs(t, repoA, target, fixedNow.AddDate(0, 0, -2))
 	commitAs(t, repoB, target, fixedNow.AddDate(0, 0, -1))
 
-	got := getCommitsFromRepositoriesBy([]string{target}, []string{dirA, dirB}, currentWindow, false)
-
 	want := initialCommitMap(DefaultDays - 1)
 	offset := calcOffset(fixedNow)
 	for _, daysAgo := range []int{1, 2, 3} {
 		want[daysAgo+offset] = 1
 	}
-	assert.MapEqual(t, got, want)
+
+	for _, repos := range [][]string{{dirA, dirB}, {dirB, dirA}} {
+		got, counts := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false)
+		assert.MapEqual(t, got, want)
+		assert.SliceEqual(t, counts, []int{2, 1})
+	}
 }
 
 func countByDay(commits map[plumbing.Hash]int) map[int]int {
@@ -741,8 +749,9 @@ func TestWorktreeBranchIsCounted(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, len(linked), 2, "worktree: base and feature")
 
+	commits, _ := getCommitsFromRepositoriesBy([]string{"me@example.com"}, []string{dir, worktree}, currentWindow, false)
 	total := 0
-	for _, count := range getCommitsFromRepositoriesBy([]string{"me@example.com"}, []string{dir, worktree}, currentWindow, false) {
+	for _, count := range commits {
 		total += count
 	}
 	assert.Equal(t, total, 2, "shared commit counted once")

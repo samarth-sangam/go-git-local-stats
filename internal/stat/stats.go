@@ -28,6 +28,12 @@ const (
 
 var errEmptyRepo = errors.New("repo is empty")
 
+type Options struct {
+	Back, Days  int
+	AllBranches bool
+	ByRepo      bool
+}
+
 type column [7]int
 
 type window struct {
@@ -195,17 +201,21 @@ func initialCommitMap(daysInMap int) map[int]int {
 	return commits
 }
 
-func mergeCommits(total map[int]int, seen map[plumbing.Hash]struct{}, repo map[plumbing.Hash]int) {
+func mergeCommits(total map[int]int, seen map[plumbing.Hash]struct{}, repo map[plumbing.Hash]int) int {
+	added := 0
 	for hash, day := range repo {
 		if _, ok := seen[hash]; ok {
 			continue
 		}
 		seen[hash] = struct{}{}
 		total[day]++
+		added++
 	}
+
+	return added
 }
 
-func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, allBranches bool) map[int]int {
+func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, allBranches bool) (map[int]int, []int) {
 	lowercaseEmailsSet := make(map[string]struct{}, len(emails))
 	for _, email := range emails {
 		lowercaseEmailsSet[strings.ToLower(email)] = struct{}{}
@@ -226,6 +236,7 @@ func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, all
 
 	commits := initialCommitMap(w.oldestDay())
 	seen := make(map[plumbing.Hash]struct{})
+	counts := make([]int, len(repos))
 
 	for i, result := range results {
 		switch {
@@ -234,10 +245,10 @@ func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, all
 		case result.err != nil:
 			slog.Warn("Could not access repo "+repos[i], "error", result.err)
 		}
-		mergeCommits(commits, seen, result.commits)
+		counts[i] = mergeCommits(commits, seen, result.commits)
 	}
 
-	return commits
+	return commits, counts
 }
 
 func buildCols(commits map[int]int) map[int]column {
@@ -354,9 +365,12 @@ func printCommitStats(out io.Writer, commits map[int]int, w window) {
 	printCells(out, cols, w)
 }
 
-func Stats(emails []string, repos []string, now time.Time, back, days int, allBranches bool, out io.Writer) {
-	w := newWindow(now, back, days)
-	commits := getCommitsFromRepositoriesBy(emails, repos, w, allBranches)
+func Stats(emails []string, repos []string, now time.Time, opts Options, out io.Writer) {
+	w := newWindow(now, opts.Back, opts.Days)
+	commits, counts := getCommitsFromRepositoriesBy(emails, repos, w, opts.AllBranches)
 	printCommitStats(out, commits, w)
 	printSummary(out, summarize(commits, w), w)
+	if opts.ByRepo {
+		printByRepo(out, rankRepos(repos, counts))
+	}
 }
