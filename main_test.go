@@ -146,7 +146,7 @@ func TestRunAddEmailErrors(t *testing.T) {
 		want string
 	}{
 		{[]string{"-add-email", "not-an-email"}, "is not an email address"},
-		{[]string{"-email", "me@x.com", "-add-email", "a@x.com"}, "-email cannot be used with -add-email or -remove-email"},
+		{[]string{"-email", "me@x.com", "-add-email", "a@x.com"}, "-email cannot be used with -add-email, -remove-email or -list"},
 	} {
 		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
 			isolate(t, "")
@@ -242,5 +242,40 @@ func TestRunAllBranches(t *testing.T) {
 		assert.Equal(t, run(c.args, out, errOut), 0, "%v", c.args)
 		assert.Equal(t, errOut.String(), "", "%v", c.args)
 		assert.Contains(t, out.String(), c.want, "%v", c.args)
+	}
+}
+
+func TestRunList(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		globalConfig string
+		wantOut      string
+		wantErr      string
+	}{
+		{"global email", globalEmailConfig, "Emails (1):\n\nGlobal@Example.com (global)\n", ""},
+		{"no email", "", "No emails; save one with -add-email\n", ""},
+		{"broken global config", "[user\n", "No emails; save one with -add-email\n", "could not read the global Git email"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			configFile := isolate(t, c.globalConfig)
+			missing := filepath.Join(t.TempDir(), "gone")
+			assert.NoError(t, config.Save(configFile, config.Config{Repositories: []string{missing}}))
+			before, err := os.ReadFile(configFile)
+			assert.NoError(t, err)
+
+			out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+			assert.Equal(t, run([]string{"-list"}, out, errOut), 0)
+
+			assert.Equal(t, out.String(), "Repositories (1):\n\n"+missing+" (missing)\n\n"+c.wantOut)
+			if c.wantErr == "" {
+				assert.Equal(t, errOut.String(), "")
+			} else {
+				assert.Contains(t, errOut.String(), c.wantErr)
+			}
+
+			after, err := os.ReadFile(configFile)
+			assert.NoError(t, err)
+			assert.Equal(t, string(after), string(before), "config unchanged")
+		})
 	}
 }

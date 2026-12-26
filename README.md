@@ -23,6 +23,7 @@ commits by day. Repositories are added once and stored for later use.
 - Combines commits from several author emails you save
 - Optionally counts commits on every local and remote-tracking branch
 - Summarizes total commits, active days, streaks and your busiest day
+- Lists saved repositories and emails, marking repositories that cannot be read
 
 ## Requirements
 
@@ -110,6 +111,19 @@ go run . -remove-recursive /path/to/projects
 
 This only changes the saved list; nothing on disk is deleted. It also works for
 repositories you have already moved or deleted.
+
+## List repositories and emails
+
+Show the saved repositories and the author emails counted by default:
+
+```sh
+go run . -list
+```
+
+A repository that cannot be read is marked with the reason, for example
+`(missing)` if its folder was moved or deleted. Nothing is removed
+automatically; use `-remove` to drop an entry you no longer need. Your global
+Git email is marked `(global)`.
 
 ## Display commit statistics
 
