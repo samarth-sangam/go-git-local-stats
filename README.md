@@ -24,6 +24,7 @@ commits by day. Repositories are added once and stored for later use.
 - Optionally counts commits on every local and remote-tracking branch
 - Summarizes total commits, active days, streaks and your busiest day
 - Lists saved repositories and emails, marking repositories that cannot be read
+- Optionally breaks the total down by repository
 
 ## Requirements
 
@@ -211,6 +212,24 @@ A streak is a run of days with at least one commit. If you have not committed
 yet today, the current streak counts up to yesterday. Streaks only cover the
 displayed period, so `-days 7` never shows more than 7. The current streak is
 not shown with `-back`. If two days tie for busiest, the most recent is shown.
+
+To also see how many commits came from each repository, pass `-by-repo`:
+
+```sh
+go run . -by-repo
+```
+
+```text
+Commits by repository:
+
+17  /Users/you/git/project-a
+ 7  /Users/you/git/project-b
+```
+
+The counts add up to the total in the summary. A commit found in several saved
+repositories is credited to the one saved first, so a second clone or a worktree
+can show fewer commits than it contains. Repositories with no commits to show
+are left out.
 
 ## Author emails
 
