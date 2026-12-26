@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/cli"
+	"github.com/samarth-sangam/go-git-local-stats/internal/color"
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
 	"github.com/samarth-sangam/go-git-local-stats/internal/emails"
 	"github.com/samarth-sangam/go-git-local-stats/internal/gitconfig"
@@ -124,7 +125,14 @@ func run(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 
-	statOpts := stat.Options{Back: opts.Back, Days: opts.Days, AllBranches: opts.AllBranches, ByRepo: opts.ByRepo, JSON: opts.JSON}
+	statOpts := stat.Options{
+		Back:        opts.Back,
+		Days:        opts.Days,
+		AllBranches: opts.AllBranches,
+		ByRepo:      opts.ByRepo,
+		JSON:        opts.JSON,
+		Color:       color.Enabled(opts.Color, out),
+	}
 	err = stat.Stats(authors, cfg.Repositories, time.Now(), statOpts, out)
 	if err != nil {
 		fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)

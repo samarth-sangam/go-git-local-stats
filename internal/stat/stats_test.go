@@ -206,7 +206,7 @@ func TestPrintCell(t *testing.T) {
 	for _, c := range testCases {
 		t.Run(c.name, func(t *testing.T) {
 			out := &bytes.Buffer{}
-			printCell(out, c.val, c.today)
+			printCell(out, c.val, c.today, true)
 			assert.Equal(t, out.String(), c.expected)
 		})
 	}
@@ -290,7 +290,7 @@ func TestStats(t *testing.T) {
 	const todayEscape = "\033[1;37;45m"
 
 	out := &bytes.Buffer{}
-	opts := Options{Back: 0, Days: DefaultDays, AllBranches: false}
+	opts := Options{Back: 0, Days: DefaultDays, AllBranches: false, Color: true}
 	Stats([]string{"me@example.com"}, nil, fixedNow, opts, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
@@ -359,7 +359,7 @@ func TestPopulateCommitPages(t *testing.T) {
 
 func TestStatsOlderPage(t *testing.T) {
 	out := &bytes.Buffer{}
-	opts := Options{Days: DefaultDays, Back: 1, AllBranches: false}
+	opts := Options{Days: DefaultDays, Back: 1, AllBranches: false, Color: true}
 	Stats([]string{"me@example.com"}, nil, fixedNow, opts, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
@@ -527,7 +527,7 @@ func TestStatsGrid(t *testing.T) {
 				}
 
 				out := &bytes.Buffer{}
-				opts := Options{Days: days, Back: 0, AllBranches: false}
+				opts := Options{Days: days, Back: 0, AllBranches: false, Color: true}
 				Stats([]string{target}, []string{dir}, now, opts, out)
 
 				lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")

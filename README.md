@@ -26,10 +26,11 @@ commits by day. Repositories are added once and stored for later use.
 - Lists saved repositories and emails, marking repositories that cannot be read
 - Optionally breaks the total down by repository
 - Optionally prints the stats as JSON for scripts
+- Prints plain text when piped or redirected, and respects `NO_COLOR`
 
 ## Requirements
 
-- A terminal that supports ANSI colors
+- A terminal that supports ANSI colors, for the colored heatmap
 - Go 1.27 or later, only if you install with `go install` or build from source
 
 ## Installation
@@ -201,6 +202,12 @@ Each week is four characters wide, so 366 days needs a terminal about 221
 columns wide, compared with 117 for the default. Rows wrap in narrower
 terminals.
 
+To scroll sideways instead, keep the colors and pipe to `less`:
+
+```sh
+go run . -days 366 -color always | less -RS
+```
+
 A summary is printed below the heatmap:
 
 ```text
@@ -282,6 +289,19 @@ Cells are colored according to the number of matching commits:
 Today is highlighted separately on the current heatmap. Commits outside the
 displayed period are ignored; use `-days` to show a longer period or `-back` to
 see older ones.
+
+Colors are only used when the output is a terminal, so piped or redirected
+output is plain text. To choose yourself, pass `-color`:
+
+```sh
+go run . -color always   # keep colors when piping
+go run . -color never    # no colors
+```
+
+The default, `auto`, also turns colors off if the `NO_COLOR` environment
+variable is set to any non-empty value, or if `TERM` is `dumb`. `-color always`
+overrides both. Plain output does not mark today, which is always in the last
+column. `-json` output is never colored.
 
 ## Configuration
 

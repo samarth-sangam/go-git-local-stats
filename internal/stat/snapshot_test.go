@@ -63,7 +63,7 @@ func TestStatsSnapshot(t *testing.T) {
 			}
 
 			out := &bytes.Buffer{}
-			opts := Options{Back: c.back, Days: DefaultDays, AllBranches: false}
+			opts := Options{Back: c.back, Days: DefaultDays, AllBranches: false, Color: true}
 			Stats([]string{target}, []string{dir}, c.now, opts, out)
 			assertSnapshot(t, c.name, out.Bytes())
 		})
