@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -297,4 +299,140 @@ func TestCacheFolderUsesConfiguredExclude(t *testing.T) {
 		filepath.Join(root, "app"),
 		filepath.Join(root, "node_modules", "y"),
 	})
+}
+
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	previous := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	logs := &bytes.Buffer{}
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+	return logs
+}
+
+func makeUnreadable(t *testing.T, path string) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("folder permissions are not enforced here")
+	}
+	assert.NoError(t, os.Chmod(path, 0))
+	t.Cleanup(func() { _ = os.Chmod(path, 0755) })
+}
+
+func TestCacheFolderSkipsUnreadableFolder(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := t.TempDir()
+	for _, repo := range []string{"a", "locked/hidden", "z"} {
+		assert.NoError(t, os.MkdirAll(filepath.Join(root, repo, ".git"), 0755))
+	}
+	locked := filepath.Join(root, "locked")
+	makeUnreadable(t, locked)
+	logs := captureLogs(t)
+
+	out := &bytes.Buffer{}
+	assert.NoError(t, CacheFolder(root, out))
+
+	assert.SliceEqual(t, savedConfig(t).Repositories, []string{
+		filepath.Join(root, "a"),
+		filepath.Join(root, "z"),
+	})
+	assert.Contains(t, logs.String(), "Skipping folder "+locked)
+	assert.Contains(t, out.String(), "Successfully added 2 (0 already saved)")
+}
+
+func TestCacheFolderUnreadableRoot(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	file, err := config.GetDefaultFile()
+	assert.NoError(t, err)
+	assert.NoError(t, config.Save(file, config.Config{Repositories: []string{"/git/old"}}))
+
+	root := t.TempDir()
+	makeUnreadable(t, root)
+
+	err = CacheFolder(root, io.Discard)
+	assert.ErrorIs(t, err, config.FileCannotBeAccessed)
+	assert.ErrorIs(t, err, fs.ErrPermission)
+	assert.SliceEqual(t, savedConfig(t).Repositories, []string{"/git/old"}, "saved list unchanged")
+}
+
+func TestCacheFolderReportsCounts(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := t.TempDir()
+
+	out := &bytes.Buffer{}
+	assert.NoError(t, CacheFolder(root, out))
+	assert.Contains(t, out.String(), "No repositories found")
+
+	assert.NoError(t, os.MkdirAll(filepath.Join(root, "a", ".git"), 0755))
+	assert.NoError(t, CacheFolder(root, io.Discard))
+	assert.NoError(t, os.MkdirAll(filepath.Join(root, "b", ".git"), 0755))
+
+	out.Reset()
+	assert.NoError(t, CacheFolder(root, out))
+	assert.Contains(t, out.String(), "Successfully added 1 (1 already saved)")
+
+	out.Reset()
+	assert.NoError(t, CacheFolder(root, out))
+	assert.Contains(t, out.String(), "Nothing new to add (2 already saved)")
+}
+
+func TestCacheFolderFollowsSymlinkedRoot(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	target := t.TempDir()
+	assert.NoError(t, os.MkdirAll(filepath.Join(target, "proj", ".git"), 0755))
+
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("cannot create symlinks here: %v", err)
+	}
+
+	assert.NoError(t, CacheFolder(link, io.Discard))
+	assert.SliceEqual(t, savedConfig(t).Repositories, []string{filepath.Join(link, "proj")})
+
+	assert.NoError(t, RemoveFolder(link, true, io.Discard))
+	assert.SliceEqual(t, savedConfig(t).Repositories, []string{})
+}
+
+func TestSymlinkedRootIsScannedEvenIfItsNameIsExcluded(t *testing.T) {
+	target := t.TempDir()
+	assert.NoError(t, os.MkdirAll(filepath.Join(target, "proj", ".git"), 0755))
+
+	link := filepath.Join(t.TempDir(), "vendor")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("cannot create symlinks here: %v", err)
+	}
+
+	got, err := GetRepositoriesRecursively(link, config.DefaultExclude(), io.Discard)
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got, []string{filepath.Join(link, "proj")})
+}
+
+func TestCacheFolderUnreadableSymlinkedRoot(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("cannot create symlinks here: %v", err)
+	}
+	makeUnreadable(t, target)
+
+	err := CacheFolder(link, io.Discard)
+	assert.ErrorIs(t, err, config.FileCannotBeAccessed)
+	assert.ErrorIs(t, err, fs.ErrPermission)
+}
+
+func TestSymlinkInsideFolderIsNotFollowed(t *testing.T) {
+	target := t.TempDir()
+	assert.NoError(t, os.MkdirAll(filepath.Join(target, "outside", ".git"), 0755))
+
+	root := t.TempDir()
+	assert.NoError(t, os.MkdirAll(filepath.Join(root, "proj", ".git"), 0755))
+	if err := os.Symlink(target, filepath.Join(root, "link")); err != nil {
+		t.Skipf("cannot create symlinks here: %v", err)
+	}
+
+	got, err := GetRepositoriesRecursively(root, config.DefaultExclude(), io.Discard)
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got, []string{filepath.Join(root, "proj")})
 }

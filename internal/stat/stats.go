@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -131,7 +132,11 @@ func walkFrom(repo *git.Repository, tip plumbing.Hash, visited map[plumbing.Hash
 }
 
 func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window, allBranches bool) (map[plumbing.Hash]int, error) {
-	repo, err := git.PlainOpen(repoPath)
+	realPath, err := filepath.EvalSymlinks(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	repo, err := git.PlainOpen(realPath)
 	if err != nil {
 		return nil, err
 	}

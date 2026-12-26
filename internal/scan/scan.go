@@ -3,6 +3,7 @@ package scan
 import (
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 
@@ -23,9 +24,19 @@ func GetRepositoriesRecursively(folder string, foldersToExclude []string, out io
 		foldersToExcludeMap[f] = struct{}{}
 	}
 
+	// WalkDir does not follow a symlinked root. A trailing separator makes it
+	// do so while keeping the path the user typed, which -remove matches on.
+	root := folder
+	if info, err := os.Lstat(folder); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		root += string(filepath.Separator)
+	}
 	folders := make([]string, 0)
-	err := filepath.WalkDir(folder, func(path string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
+			if path != root {
+				slog.Warn("Skipping folder "+path, "error", err)
+				return filepath.SkipDir
+			}
 			return &config.FileError{
 				Kind: config.FileCannotBeAccessed,
 				Path: path,
@@ -44,7 +55,7 @@ func GetRepositoriesRecursively(folder string, foldersToExclude []string, out io
 			return filepath.SkipDir
 		}
 
-		if path == folder {
+		if path == root {
 			return nil
 		}
 
@@ -102,12 +113,21 @@ func CacheFolder(folderName string, out io.Writer) error {
 		return err
 	}
 
+	before := len(cfg.Repositories)
 	cfg.Repositories = mergeRepos(repositories, cfg.Repositories)
+	added := len(cfg.Repositories) - before
 	if err := config.Save(defaultFile, cfg); err != nil {
 		return err
 	}
 
-	fmt.Fprintf(out, "\n\nSuccessfully added\n\n")
+	switch {
+	case len(repositories) == 0:
+		fmt.Fprintln(out, "No repositories found")
+	case added == 0:
+		fmt.Fprintf(out, "\nNothing new to add (%d already saved)\n", len(repositories))
+	default:
+		fmt.Fprintf(out, "\nSuccessfully added %d (%d already saved)\n", added, len(repositories)-added)
+	}
 	return nil
 }
 

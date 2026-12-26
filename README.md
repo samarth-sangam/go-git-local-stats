@@ -85,6 +85,10 @@ The tool detects directories containing `.git` and prints each repository it
 finds. Repository paths are added to `~/.go-git-local-stats`. Existing entries
 are retained, and duplicates are removed.
 
+Folders that cannot be read are skipped with a warning, and the rest are still
+added. If the folder you pass to `-add` cannot be read, nothing is added. That
+folder can be a symbolic link, but links found inside it are not followed.
+
 ## Remove repositories
 
 Remove one saved repository:
