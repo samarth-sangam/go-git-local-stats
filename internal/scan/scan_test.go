@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-git/go-git/v6"
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
 )
@@ -435,4 +436,77 @@ func TestSymlinkInsideFolderIsNotFollowed(t *testing.T) {
 	got, err := GetRepositoriesRecursively(root, config.DefaultExclude(), io.Discard)
 	assert.NoError(t, err)
 	assert.SliceEqual(t, got, []string{filepath.Join(root, "proj")})
+}
+
+func linkRepository(t *testing.T, path, store, gitdir string) {
+	t.Helper()
+	repo, err := git.PlainInit(store, true)
+	assert.NoError(t, err)
+	assert.NoError(t, repo.Close())
+	writeGitFile(t, path, "gitdir: "+gitdir+"\n")
+}
+
+func writeGitFile(t *testing.T, path, content string) {
+	t.Helper()
+	assert.NoError(t, os.MkdirAll(path, 0755))
+	assert.NoError(t, os.WriteFile(filepath.Join(path, ".git"), []byte(content), 0600))
+}
+
+func TestGitFileRepositoriesAreFound(t *testing.T) {
+	root := t.TempDir()
+	stores := t.TempDir()
+
+	absolute := filepath.Join(stores, "absolute")
+	linkRepository(t, filepath.Join(root, "absolute"), absolute, absolute)
+
+	super := filepath.Join(root, "super")
+	linkRepository(t, filepath.Join(super, "sub"), filepath.Join(super, ".git", "modules", "sub"), "../.git/modules/sub")
+
+	assert.NoError(t, os.MkdirAll(filepath.Join(super, "sub", "nested", ".git"), 0755))
+
+	got, err := GetRepositoriesRecursively(root, config.DefaultExclude(), io.Discard)
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got, []string{
+		filepath.Join(root, "absolute"),
+		super,
+		filepath.Join(super, "sub"),
+		filepath.Join(super, "sub", "nested"),
+	})
+}
+
+func TestBrokenGitFileIsSkipped(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+	}{
+		{"missing target", "gitdir: does-not-exist\n"},
+		{"not a gitdir line", "hello\n"},
+		{"empty file", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			broken := filepath.Join(root, "broken")
+			writeGitFile(t, broken, c.content)
+			for _, repo := range []string{"broken/nested", "z"} {
+				assert.NoError(t, os.MkdirAll(filepath.Join(root, repo, ".git"), 0755))
+			}
+			logs := captureLogs(t)
+
+			got, err := GetRepositoriesRecursively(root, config.DefaultExclude(), io.Discard)
+			assert.NoError(t, err)
+			assert.SliceEqual(t, got, []string{filepath.Join(broken, "nested"), filepath.Join(root, "z")})
+			assert.Contains(t, logs.String(), "Skipping repository "+broken)
+		})
+	}
+}
+
+func TestCacheFolderAddsGitFileRepositoryDirectly(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := filepath.Join(t.TempDir(), "worktree")
+	store := filepath.Join(t.TempDir(), "store")
+	linkRepository(t, root, store, store)
+
+	assert.NoError(t, CacheFolder(root, io.Discard))
+	assert.SliceEqual(t, savedConfig(t).Repositories, []string{root})
 }

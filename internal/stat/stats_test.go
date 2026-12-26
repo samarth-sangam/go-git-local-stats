@@ -711,3 +711,39 @@ func TestSymlinkedRepositoryIsCounted(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, len(got), 1, "commits")
 }
+
+func TestWorktreeBranchIsCounted(t *testing.T) {
+	dir, repo := initRepo(t)
+	base := commitWithParents(t, repo, "base")
+	branch := currentBranch(t, repo)
+	feature := commitWithParents(t, repo, "feature", base)
+	setRef(t, repo, branch, base)
+	setRef(t, repo, "refs/heads/feature", feature)
+
+	worktree := t.TempDir()
+	admin := filepath.Join(dir, ".git", "worktrees", "feature")
+	assert.NoError(t, os.MkdirAll(admin, 0755))
+	for path, content := range map[string]string{
+		filepath.Join(admin, "HEAD"):      "ref: refs/heads/feature\n",
+		filepath.Join(admin, "commondir"): "../..\n",
+		filepath.Join(admin, "gitdir"):    filepath.Join(worktree, ".git") + "\n",
+		filepath.Join(worktree, ".git"):   "gitdir: " + admin + "\n",
+	} {
+		assert.NoError(t, os.WriteFile(path, []byte(content), 0600))
+	}
+
+	emails := map[string]struct{}{"me@example.com": {}}
+	main, err := populateCommits(emails, dir, currentWindow, false)
+	assert.NoError(t, err)
+	assert.Equal(t, len(main), 1, "main checkout: base")
+
+	linked, err := populateCommits(emails, worktree, currentWindow, false)
+	assert.NoError(t, err)
+	assert.Equal(t, len(linked), 2, "worktree: base and feature")
+
+	total := 0
+	for _, count := range getCommitsFromRepositoriesBy([]string{"me@example.com"}, []string{dir, worktree}, currentWindow, false) {
+		total += count
+	}
+	assert.Equal(t, total, 2, "shared commit counted once")
+}

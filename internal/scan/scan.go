@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
+	"github.com/samarth-sangam/go-git-local-stats/internal/gitrepo"
 )
 
 const (
@@ -17,6 +18,14 @@ const (
 var (
 	NoSavedRepositoryMatches = config.NewFileErr("No saved repository matches")
 )
+
+func checkRepository(path string) error {
+	repo, err := gitrepo.Open(path)
+	if err != nil {
+		return err
+	}
+	return repo.Close()
+}
 
 func GetRepositoriesRecursively(folder string, foldersToExclude []string, out io.Writer) ([]string, error) {
 	foldersToExcludeMap := make(map[string]struct{}, len(foldersToExclude))
@@ -44,15 +53,25 @@ func GetRepositoriesRecursively(folder string, foldersToExclude []string, out io
 			}
 		}
 
-		if !d.IsDir() {
+		if d.Name() == gitDir {
+			repoPath := filepath.Dir(path)
+			if !d.IsDir() {
+				if err := checkRepository(repoPath); err != nil {
+					slog.Warn("Skipping repository "+repoPath, "error", err)
+					return nil
+				}
+			}
+
+			fmt.Fprintln(out, repoPath)
+			folders = append(folders, repoPath)
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 
-		if d.Name() == gitDir {
-			repoPath := filepath.Dir(path)
-			fmt.Fprintln(out, repoPath)
-			folders = append(folders, repoPath)
-			return filepath.SkipDir
+		if !d.IsDir() {
+			return nil
 		}
 
 		if path == root {
