@@ -98,8 +98,8 @@ func TestParseOptionsRemove(t *testing.T) {
 }
 
 func TestParseOptionsRejectsMultipleActions(t *testing.T) {
-	const multiple = "use only one of -add, -remove, -remove-recursive, -add-email and -remove-email\n"
-	const withEmail = "-email cannot be used with -add-email or -remove-email\n"
+	const multiple = "use only one of -add, -remove, -remove-recursive, -add-email, -remove-email and -list\n"
+	const withEmail = "-email cannot be used with -add-email, -remove-email or -list\n"
 	for _, c := range []struct {
 		args []string
 		want string
@@ -155,8 +155,8 @@ func TestParseOptionsBlankEmailActionIsNoAction(t *testing.T) {
 }
 
 func TestOptionsValidateEmailActions(t *testing.T) {
-	const multiple = "use only one of -add, -remove, -remove-recursive, -add-email and -remove-email"
-	const withEmail = "-email cannot be used with -add-email or -remove-email"
+	const multiple = "use only one of -add, -remove, -remove-recursive, -add-email, -remove-email and -list"
+	const withEmail = "-email cannot be used with -add-email, -remove-email or -list"
 
 	for _, c := range []struct {
 		name string
@@ -246,5 +246,25 @@ func TestParseOptionsAllBranches(t *testing.T) {
 		assert.NoError(t, err, "%v", c.args)
 		assert.Equal(t, opts.AllBranches, c.want, "%v", c.args)
 		assert.Equal(t, opts.Back, c.wantBack, "%v", c.args)
+	}
+}
+
+func TestParseOptionsList(t *testing.T) {
+	opts, err := ParseOptions([]string{"-list"}, &bytes.Buffer{})
+	assert.NoError(t, err)
+	assert.True(t, opts.List)
+
+	for _, args := range [][]string{
+		{"-list", "-add", "a"},
+		{"-list", "-remove", "a"},
+		{"-list", "-remove-recursive", "a"},
+		{"-list", "-add-email", "a@example.com"},
+		{"-list", "-remove-email", "a@example.com"},
+		{"-list", "-email", "a@example.com"},
+	} {
+		errOut := &bytes.Buffer{}
+		_, err := ParseOptions(args, errOut)
+		assert.Error(t, err, "%v", args)
+		assert.Contains(t, errOut.String(), "-list", "%v", args)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
 	"github.com/samarth-sangam/go-git-local-stats/internal/emails"
 	"github.com/samarth-sangam/go-git-local-stats/internal/gitconfig"
+	"github.com/samarth-sangam/go-git-local-stats/internal/list"
 	"github.com/samarth-sangam/go-git-local-stats/internal/scan"
 	"github.com/samarth-sangam/go-git-local-stats/internal/stat"
 )
@@ -106,6 +107,15 @@ func run(args []string, out, errOut io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
 		return 1
+	}
+
+	if opts.List {
+		email, err := gitconfig.GitEmail()
+		if err != nil && !errors.Is(err, gitconfig.EmailNotConfigured) {
+			fmt.Fprintf(errOut, "go-git-local-stats: could not read the global Git email: %v\n", err)
+		}
+		list.Print(cfg, email, out)
+		return 0
 	}
 
 	authors, err := authorEmails(opts.Email, cfg.Emails)
