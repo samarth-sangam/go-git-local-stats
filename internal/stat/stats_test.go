@@ -292,7 +292,7 @@ func TestStats(t *testing.T) {
 	Stats([]string{"me@example.com"}, nil, fixedNow, 0, DefaultDays, false, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-	assert.RequireEqual(t, len(lines), 8, "lines (month header + 7 weekdays)")
+	assert.RequireEqual(t, len(lines), 10, "lines (month header + 7 weekdays + blank + summary)")
 
 	header := lines[0]
 	last := -1
@@ -360,7 +360,7 @@ func TestStatsOlderPage(t *testing.T) {
 	Stats([]string{"me@example.com"}, nil, fixedNow, 1, DefaultDays, false, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-	assert.RequireEqual(t, len(lines), 9, "lines (date range + month header + 7 weekdays)")
+	assert.RequireEqual(t, len(lines), 11, "lines (date range + month header + 7 weekdays + blank + summary)")
 	assert.Equal(t, lines[0], "2025-12-20 to 2026-06-21")
 	assert.SliceEqual(t, strings.Fields(lines[1]), []string{"Jan", "Feb", "Mar", "Apr", "May", "Jun"})
 	assert.Equal(t, strings.Count(out.String(), "\033[1;37;45m"), 0, "highlighted today cells")
@@ -532,8 +532,8 @@ func TestStatsGrid(t *testing.T) {
 					lines = lines[1:]
 				}
 
-				assert.RequireEqual(t, len(lines), 8, "lines (month header + 7 weekdays)")
-				for _, row := range lines[1:] {
+				assert.RequireEqual(t, len(lines), 12, "lines (month header + 7 weekdays + blank + 3 summary)")
+				for _, row := range lines[1:8] {
 					assert.Equal(t, strings.Count(row, reset), columns, "cells in row %q", row)
 				}
 
