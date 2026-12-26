@@ -17,6 +17,7 @@ import (
 	"github.com/samarth-sangam/go-git-local-stats/internal/list"
 	"github.com/samarth-sangam/go-git-local-stats/internal/scan"
 	"github.com/samarth-sangam/go-git-local-stats/internal/stat"
+	"github.com/samarth-sangam/go-git-local-stats/internal/terminal"
 )
 
 var (
@@ -132,6 +133,7 @@ func run(args []string, out, errOut io.Writer) int {
 		ByRepo:      opts.ByRepo,
 		JSON:        opts.JSON,
 		Color:       color.Enabled(opts.Color, out),
+		Width:       terminal.Width(out),
 	}
 	err = stat.Stats(authors, cfg.Repositories, time.Now(), statOpts, out)
 	if err != nil {

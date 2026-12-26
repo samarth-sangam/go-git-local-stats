@@ -24,6 +24,8 @@ const (
 	numberOfDaysInAWeekZeroIndexed = 6
 	daysPerPage                    = weeksPerPage * 7
 	maxScanWorkers                 = 4
+	dayLabelWidth                  = 5
+	cellWidth                      = 4
 )
 
 var errEmptyRepo = errors.New("repo is empty")
@@ -34,6 +36,7 @@ type Options struct {
 	ByRepo      bool
 	JSON        bool
 	Color       bool
+	Width       int
 }
 
 type column [7]int
@@ -55,6 +58,20 @@ func (w window) oldestDay() int {
 
 func (w window) columns() int {
 	return (w.oldestDay()+calcOffset(w.end))/7 + 1
+}
+
+func (w window) width() int {
+	return dayLabelWidth + w.columns()*cellWidth
+}
+
+func (w window) fit(width int) window {
+	if width <= 0 || w.width() <= width {
+		return w
+	}
+
+	columns := max(1, (width-dayLabelWidth)/cellWidth)
+	w.days = min(w.days, columns*7-calcOffset(w.end))
+	return w
 }
 
 func newWindow(now time.Time, back, days int) window {
@@ -361,13 +378,18 @@ func printCells(out io.Writer, columns map[int]column, w window, color bool) {
 	}
 }
 
-func printCommitStats(out io.Writer, commits map[int]int, w window, color bool) {
+func printCommitStats(out io.Writer, commits map[int]int, w window, opts Options) {
 	cols := buildCols(commits)
 	if !w.current || w.days != DefaultDays {
 		start := w.end.AddDate(0, 0, -w.oldestDay())
 		fmt.Fprintf(out, "%s to %s\n", start.Format(time.DateOnly), w.end.Format(time.DateOnly))
 	}
-	printCells(out, cols, w, color)
+
+	view := w.fit(opts.Width)
+	if view.columns() < w.columns() {
+		fmt.Fprintf(out, "Showing the latest %d of %d weeks (all need %d columns)\n", view.columns(), w.columns(), w.width())
+	}
+	printCells(out, cols, view, opts.Color)
 }
 
 func Stats(emails []string, repos []string, now time.Time, opts Options, out io.Writer) error {
@@ -383,7 +405,7 @@ func Stats(emails []string, repos []string, now time.Time, opts Options, out io.
 		return printJSON(out, rep)
 	}
 
-	printCommitStats(out, commits, w, opts.Color)
+	printCommitStats(out, commits, w, opts)
 	printSummary(out, s, w)
 	if opts.ByRepo {
 		printByRepo(out, r)
