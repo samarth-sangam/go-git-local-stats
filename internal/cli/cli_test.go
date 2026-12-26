@@ -285,3 +285,23 @@ func TestParseOptionsByRepo(t *testing.T) {
 		assert.Equal(t, opts.Back, c.wantBack, "%v", c.args)
 	}
 }
+
+func TestParseOptionsJSON(t *testing.T) {
+	opts, err := ParseOptions([]string{"-json", "-by-repo", "-all-branches", "-days", "30", "-email", "a@example.com"}, &bytes.Buffer{})
+	assert.NoError(t, err)
+	assert.True(t, opts.JSON)
+
+	for _, args := range [][]string{
+		{"-json", "-list"},
+		{"-json", "-add", "a"},
+		{"-json", "-remove", "a"},
+		{"-json", "-remove-recursive", "a"},
+		{"-json", "-add-email", "a@example.com"},
+		{"-json", "-remove-email", "a@example.com"},
+	} {
+		errOut := &bytes.Buffer{}
+		_, err := ParseOptions(args, errOut)
+		assert.Error(t, err, "%v", args)
+		assert.Contains(t, errOut.String(), "-json cannot be used with", "%v", args)
+	}
+}
