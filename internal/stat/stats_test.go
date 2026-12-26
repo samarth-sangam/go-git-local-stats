@@ -289,7 +289,8 @@ func TestStats(t *testing.T) {
 	const todayEscape = "\033[1;37;45m"
 
 	out := &bytes.Buffer{}
-	Stats([]string{"me@example.com"}, nil, fixedNow, 0, DefaultDays, false, out)
+	opts := Options{Back: 0, Days: DefaultDays, AllBranches: false}
+	Stats([]string{"me@example.com"}, nil, fixedNow, opts, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	assert.RequireEqual(t, len(lines), 10, "lines (month header + 7 weekdays + blank + summary)")
@@ -357,7 +358,8 @@ func TestPopulateCommitPages(t *testing.T) {
 
 func TestStatsOlderPage(t *testing.T) {
 	out := &bytes.Buffer{}
-	Stats([]string{"me@example.com"}, nil, fixedNow, 1, DefaultDays, false, out)
+	opts := Options{Days: DefaultDays, Back: 1, AllBranches: false}
+	Stats([]string{"me@example.com"}, nil, fixedNow, opts, out)
 
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	assert.RequireEqual(t, len(lines), 11, "lines (date range + month header + 7 weekdays + blank + summary)")
@@ -523,7 +525,8 @@ func TestStatsGrid(t *testing.T) {
 				}
 
 				out := &bytes.Buffer{}
-				Stats([]string{target}, []string{dir}, now, 0, days, false, out)
+				opts := Options{Days: days, Back: 0, AllBranches: false}
+				Stats([]string{target}, []string{dir}, now, opts, out)
 
 				lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 				if days != DefaultDays {

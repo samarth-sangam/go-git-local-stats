@@ -28,6 +28,11 @@ const (
 
 var errEmptyRepo = errors.New("repo is empty")
 
+type Options struct {
+	Back, Days  int
+	AllBranches bool
+}
+
 type column [7]int
 
 type window struct {
@@ -354,9 +359,9 @@ func printCommitStats(out io.Writer, commits map[int]int, w window) {
 	printCells(out, cols, w)
 }
 
-func Stats(emails []string, repos []string, now time.Time, back, days int, allBranches bool, out io.Writer) {
-	w := newWindow(now, back, days)
-	commits := getCommitsFromRepositoriesBy(emails, repos, w, allBranches)
+func Stats(emails []string, repos []string, now time.Time, opts Options, out io.Writer) {
+	w := newWindow(now, opts.Back, opts.Days)
+	commits := getCommitsFromRepositoriesBy(emails, repos, w, opts.AllBranches)
 	printCommitStats(out, commits, w)
 	printSummary(out, summarize(commits, w), w)
 }
