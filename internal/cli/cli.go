@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/samarth-sangam/go-git-local-stats/internal/color"
 	"github.com/samarth-sangam/go-git-local-stats/internal/stat"
 )
 
@@ -25,6 +26,7 @@ type Options struct {
 	List            bool
 	ByRepo          bool
 	JSON            bool
+	Color           string
 }
 
 func (o Options) Validate() error {
@@ -38,6 +40,12 @@ func (o Options) Validate() error {
 
 	if o.Back > 0 && o.Days != stat.DefaultDays {
 		return fmt.Errorf("-days cannot be used with -back")
+	}
+
+	switch o.Color {
+	case color.Auto, color.Always, color.Never:
+	default:
+		return fmt.Errorf("invalid -color value %q: must be auto, always or never", o.Color)
 	}
 
 	actions := 0
@@ -99,6 +107,7 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	flags.BoolVar(&opts.List, "list", false, "list the saved repositories and the author emails counted by default")
 	flags.BoolVar(&opts.ByRepo, "by-repo", false, "also show the number of commits in each repository")
 	flags.BoolVar(&opts.JSON, "json", false, "print the stats as JSON instead of a heatmap")
+	flags.StringVar(&opts.Color, "color", color.Auto, "color `mode`: auto, always or never (auto colors only a terminal and respects NO_COLOR)")
 	flags.Usage = func() {
 		fmt.Fprintf(errOut, "Usage: go-git-local-stats [options]\n\n")
 		flags.PrintDefaults()

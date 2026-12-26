@@ -178,7 +178,7 @@ func TestRunUsesSavedEmailsWithoutGlobal(t *testing.T) {
 	}))
 
 	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
-	assert.Equal(t, run(nil, out, errOut), 0)
+	assert.Equal(t, run([]string{"-color", "always"}, out, errOut), 0)
 	assert.Equal(t, errOut.String(), "")
 	// Today's cell (magenta) shows 1: matched despite the different case.
 	assert.Contains(t, out.String(), "\033[1;37;45m  1 ")
@@ -237,8 +237,8 @@ func TestRunAllBranches(t *testing.T) {
 		args []string
 		want string
 	}{
-		{nil, "\033[1;37;45m  1 "},
-		{[]string{"-all-branches"}, "\033[1;37;45m  2 "},
+		{[]string{"-color", "always"}, "\033[1;37;45m  1 "},
+		{[]string{"-all-branches", "-color", "always"}, "\033[1;37;45m  2 "},
 	} {
 		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
 		assert.Equal(t, run(c.args, out, errOut), 0, "%v", c.args)
@@ -340,4 +340,23 @@ func TestRunJSON(t *testing.T) {
 	}
 	assert.NoError(t, json.Unmarshal(out.Bytes(), &got), "stdout must be only JSON")
 	assert.Equal(t, got.Summary.Commits, 1)
+}
+
+func TestRunColor(t *testing.T) {
+	isolate(t, globalEmailConfig)
+
+	for _, c := range []struct {
+		args []string
+		want bool
+	}{
+		{nil, false},
+		{[]string{"-color", "never"}, false},
+		{[]string{"-color", "always"}, true},
+		{[]string{"-json", "-color", "always"}, false},
+	} {
+		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+		assert.Equal(t, run(c.args, out, errOut), 0, "%v", c.args)
+		assert.Equal(t, errOut.String(), "", "%v", c.args)
+		assert.Equal(t, strings.Contains(out.String(), "\033"), c.want, "%v", c.args)
+	}
 }

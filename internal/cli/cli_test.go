@@ -3,11 +3,13 @@ package cli
 import (
 	"bytes"
 	"flag"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
+	"github.com/samarth-sangam/go-git-local-stats/internal/color"
 	"github.com/samarth-sangam/go-git-local-stats/internal/stat"
 )
 
@@ -53,7 +55,7 @@ func TestParseOptionsValidatesBack(t *testing.T) {
 
 func TestOptionsValidateBackBoundaries(t *testing.T) {
 	for _, back := range []int{-1, 21} {
-		err := (Options{Back: back, Days: stat.DefaultDays}).Validate()
+		err := (Options{Back: back, Days: stat.DefaultDays, Color: color.Auto}).Validate()
 		assert.Error(t, err, "back %d", back)
 		if err != nil {
 			assert.Equal(t, err.Error(), "invalid -back value: must be between 0 and 20 (inclusive)")
@@ -61,7 +63,7 @@ func TestOptionsValidateBackBoundaries(t *testing.T) {
 	}
 
 	for _, back := range []int{0, 20} {
-		err := (Options{Back: back, Days: stat.DefaultDays}).Validate()
+		err := (Options{Back: back, Days: stat.DefaultDays, Color: color.Auto}).Validate()
 		assert.NoError(t, err, "back %d", back)
 	}
 }
@@ -173,6 +175,7 @@ func TestOptionsValidateEmailActions(t *testing.T) {
 		{"email with remove-email", Options{Email: "me@x.com", RemoveEmail: "a@x.com"}, withEmail},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			c.opts.Color = color.Auto
 			c.opts.Days = stat.DefaultDays
 			err := c.opts.Validate()
 			if c.want == "" {
@@ -303,5 +306,28 @@ func TestParseOptionsJSON(t *testing.T) {
 		_, err := ParseOptions(args, errOut)
 		assert.Error(t, err, "%v", args)
 		assert.Contains(t, errOut.String(), "-json cannot be used with", "%v", args)
+	}
+}
+
+func TestParseOptionsColor(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, color.Auto},
+		{[]string{"-color", "auto"}, color.Auto},
+		{[]string{"-color", "always"}, color.Always},
+		{[]string{"-color=never"}, color.Never},
+	} {
+		opts, err := ParseOptions(c.args, &bytes.Buffer{})
+		assert.NoError(t, err, "%v", c.args)
+		assert.Equal(t, opts.Color, c.want, "%v", c.args)
+	}
+
+	for _, value := range []string{"", "sometimes", "Always"} {
+		errOut := &bytes.Buffer{}
+		_, err := ParseOptions([]string{"-color", value}, errOut)
+		assert.Error(t, err, "%q", value)
+		assert.Equal(t, errOut.String(), fmt.Sprintf("invalid -color value %q: must be auto, always or never\n", value))
 	}
 }

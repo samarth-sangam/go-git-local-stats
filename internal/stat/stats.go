@@ -33,6 +33,7 @@ type Options struct {
 	AllBranches bool
 	ByRepo      bool
 	JSON        bool
+	Color       bool
 }
 
 type column [7]int
@@ -301,38 +302,41 @@ func printDayCol(writer io.Writer, day int) {
 	fmt.Fprint(writer, out)
 }
 
-func printCell(out io.Writer, val int, today bool) {
-	escape := "\033[0;37;30m"
+func cellText(val int) string {
 	switch {
-	case val > 0 && val < 5:
-		escape = "\033[1;30;47m"
-	case val >= 5 && val < 10:
-		escape = "\033[1;30;43m"
-	case val >= 10:
-		escape = "\033[1;30;42m"
-	}
-
-	if today {
-		escape = "\033[1;37;45m"
-	}
-
-	if val == 0 {
-		fmt.Fprint(out, escape+"  - "+"\033[0m")
-		return
-	}
-
-	str := "  %d "
-	switch {
+	case val == 0:
+		return "  - "
 	case val >= 100:
-		str = "%d "
+		return fmt.Sprintf("%d ", val)
 	case val >= 10:
-		str = " %d "
+		return fmt.Sprintf(" %d ", val)
 	}
-
-	fmt.Fprintf(out, escape+str+"\033[0m", val)
+	return fmt.Sprintf("  %d ", val)
 }
 
-func printCells(out io.Writer, columns map[int]column, w window) {
+func cellEscape(val int, today bool) string {
+	switch {
+	case today:
+		return "\033[1;37;45m"
+	case val >= 10:
+		return "\033[1;30;42m"
+	case val >= 5:
+		return "\033[1;30;43m"
+	case val > 0:
+		return "\033[1;30;47m"
+	}
+	return "\033[0;37;30m"
+}
+
+func printCell(out io.Writer, val int, today, color bool) {
+	text := cellText(val)
+	if color {
+		text = cellEscape(val, today) + text + "\033[0m"
+	}
+	fmt.Fprint(out, text)
+}
+
+func printCells(out io.Writer, columns map[int]column, w window, color bool) {
 	printMonths(out, w)
 	offset := calcOffset(w.end)
 	last := w.columns() - 1
@@ -344,26 +348,26 @@ func printCells(out io.Writer, columns map[int]column, w window) {
 
 			if col, ok := columns[i]; ok {
 				if i == 0 && j == offset {
-					printCell(out, col[j], w.current)
+					printCell(out, col[j], w.current, color)
 					continue
 				}
 
-				printCell(out, col[j], false)
+				printCell(out, col[j], false, color)
 				continue
 			}
-			printCell(out, 0, false)
+			printCell(out, 0, false, color)
 		}
 		fmt.Fprintln(out, "")
 	}
 }
 
-func printCommitStats(out io.Writer, commits map[int]int, w window) {
+func printCommitStats(out io.Writer, commits map[int]int, w window, color bool) {
 	cols := buildCols(commits)
 	if !w.current || w.days != DefaultDays {
 		start := w.end.AddDate(0, 0, -w.oldestDay())
 		fmt.Fprintf(out, "%s to %s\n", start.Format(time.DateOnly), w.end.Format(time.DateOnly))
 	}
-	printCells(out, cols, w)
+	printCells(out, cols, w, color)
 }
 
 func Stats(emails []string, repos []string, now time.Time, opts Options, out io.Writer) error {
@@ -379,7 +383,7 @@ func Stats(emails []string, repos []string, now time.Time, opts Options, out io.
 		return printJSON(out, rep)
 	}
 
-	printCommitStats(out, commits, w)
+	printCommitStats(out, commits, w, opts.Color)
 	printSummary(out, s, w)
 	if opts.ByRepo {
 		printByRepo(out, r)
