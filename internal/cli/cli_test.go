@@ -268,3 +268,20 @@ func TestParseOptionsList(t *testing.T) {
 		assert.Contains(t, errOut.String(), "-list", "%v", args)
 	}
 }
+
+func TestParseOptionsByRepo(t *testing.T) {
+	for _, c := range []struct {
+		args     []string
+		want     bool
+		wantBack int
+	}{
+		{nil, false, 0},
+		{[]string{"-by-repo"}, true, 0},
+		{[]string{"-by-repo", "-back", "1"}, true, 1},
+	} {
+		opts, err := ParseOptions(c.args, &bytes.Buffer{})
+		assert.NoError(t, err, "%v", c.args)
+		assert.Equal(t, opts.ByRepo, c.want, "%v", c.args)
+		assert.Equal(t, opts.Back, c.wantBack, "%v", c.args)
+	}
+}

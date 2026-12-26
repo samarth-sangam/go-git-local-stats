@@ -124,7 +124,7 @@ func run(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 
-	statOpts := stat.Options{Back: opts.Back, Days: opts.Days, AllBranches: opts.AllBranches}
+	statOpts := stat.Options{Back: opts.Back, Days: opts.Days, AllBranches: opts.AllBranches, ByRepo: opts.ByRepo}
 	stat.Stats(authors, cfg.Repositories, time.Now(), statOpts, out)
 	return 0
 }
