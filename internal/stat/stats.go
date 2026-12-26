@@ -54,7 +54,7 @@ func (w window) oldestDay() int {
 }
 
 func (w window) columns() int {
-	return (w.oldestDay()+numberOfDaysInAWeekZeroIndexed)/7 + 1
+	return (w.oldestDay()+calcOffset(w.end))/7 + 1
 }
 
 func newWindow(now time.Time, back, days int) window {
