@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -306,4 +308,36 @@ func TestRunByRepo(t *testing.T) {
 		got := strings.HasSuffix(out.String(), "\nCommits by repository:\n\n1  "+dir+"\n")
 		assert.Equal(t, got, c.want, "%v", c.args)
 	}
+}
+
+func TestRunJSON(t *testing.T) {
+	configFile := isolate(t, globalEmailConfig)
+
+	previous := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	logs := &bytes.Buffer{}
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+
+	dir := t.TempDir()
+	repo, err := git.PlainInit(dir, false)
+	assert.NoError(t, err)
+	wt, err := repo.Worktree()
+	assert.NoError(t, err)
+	sig := &object.Signature{Name: "me", Email: "global@example.com", When: time.Now()}
+	_, err = wt.Commit("one", &git.CommitOptions{Author: sig, Committer: sig, AllowEmptyCommits: true})
+	assert.NoError(t, err)
+
+	missing := filepath.Join(t.TempDir(), "gone")
+	assert.NoError(t, config.Save(configFile, config.Config{Repositories: []string{missing, dir}}))
+
+	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+	assert.Equal(t, run([]string{"-json"}, out, errOut), 0)
+	assert.Equal(t, errOut.String(), "")
+	assert.Contains(t, logs.String(), missing)
+
+	var got struct {
+		Summary struct{ Commits int }
+	}
+	assert.NoError(t, json.Unmarshal(out.Bytes(), &got), "stdout must be only JSON")
+	assert.Equal(t, got.Summary.Commits, 1)
 }

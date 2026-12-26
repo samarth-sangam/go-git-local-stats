@@ -24,6 +24,7 @@ type Options struct {
 	AllBranches     bool
 	List            bool
 	ByRepo          bool
+	JSON            bool
 }
 
 func (o Options) Validate() error {
@@ -52,6 +53,10 @@ func (o Options) Validate() error {
 
 	if actions > 1 {
 		return fmt.Errorf("use only one of -add, -remove, -remove-recursive, -add-email, -remove-email and -list")
+	}
+
+	if o.JSON && actions > 0 {
+		return fmt.Errorf("-json cannot be used with -add, -remove, -remove-recursive, -add-email, -remove-email or -list")
 	}
 
 	if o.Email != "" && (o.RemoveEmail != "" || o.AddEmail != "" || o.List) {
@@ -93,6 +98,7 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	flags.BoolVar(&opts.AllBranches, "all-branches", false, "count commits on all local and remote-tracking branches, not just the checked-out one")
 	flags.BoolVar(&opts.List, "list", false, "list the saved repositories and the author emails counted by default")
 	flags.BoolVar(&opts.ByRepo, "by-repo", false, "also show the number of commits in each repository")
+	flags.BoolVar(&opts.JSON, "json", false, "print the stats as JSON instead of a heatmap")
 	flags.Usage = func() {
 		fmt.Fprintf(errOut, "Usage: go-git-local-stats [options]\n\n")
 		flags.PrintDefaults()

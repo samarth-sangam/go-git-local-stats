@@ -32,6 +32,7 @@ type Options struct {
 	Back, Days  int
 	AllBranches bool
 	ByRepo      bool
+	JSON        bool
 }
 
 type column [7]int
@@ -365,12 +366,24 @@ func printCommitStats(out io.Writer, commits map[int]int, w window) {
 	printCells(out, cols, w)
 }
 
-func Stats(emails []string, repos []string, now time.Time, opts Options, out io.Writer) {
+func Stats(emails []string, repos []string, now time.Time, opts Options, out io.Writer) error {
 	w := newWindow(now, opts.Back, opts.Days)
 	commits, counts := getCommitsFromRepositoriesBy(emails, repos, w, opts.AllBranches)
-	printCommitStats(out, commits, w)
-	printSummary(out, summarize(commits, w), w)
-	if opts.ByRepo {
-		printByRepo(out, rankRepos(repos, counts))
+	s := summarize(commits, w)
+	r := rankRepos(repos, counts)
+	if opts.JSON {
+		rep := newReport(commits, s, w)
+		if opts.ByRepo {
+			rep.Repositories = newJSONRepos(r)
+		}
+		return printJSON(out, rep)
 	}
+
+	printCommitStats(out, commits, w)
+	printSummary(out, s, w)
+	if opts.ByRepo {
+		printByRepo(out, r)
+	}
+
+	return nil
 }

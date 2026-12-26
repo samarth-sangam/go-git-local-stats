@@ -124,8 +124,13 @@ func run(args []string, out, errOut io.Writer) int {
 		return 1
 	}
 
-	statOpts := stat.Options{Back: opts.Back, Days: opts.Days, AllBranches: opts.AllBranches, ByRepo: opts.ByRepo}
-	stat.Stats(authors, cfg.Repositories, time.Now(), statOpts, out)
+	statOpts := stat.Options{Back: opts.Back, Days: opts.Days, AllBranches: opts.AllBranches, ByRepo: opts.ByRepo, JSON: opts.JSON}
+	err = stat.Stats(authors, cfg.Repositories, time.Now(), statOpts, out)
+	if err != nil {
+		fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
+		return 1
+	}
+
 	return 0
 }
 
