@@ -25,6 +25,7 @@ commits by day. Repositories are added once and stored for later use.
 - Summarizes total commits, active days, streaks and your busiest day
 - Lists saved repositories and emails, marking repositories that cannot be read
 - Optionally breaks the total down by repository
+- Optionally prints the stats as JSON for scripts
 
 ## Requirements
 
@@ -230,6 +231,27 @@ The counts add up to the total in the summary. A commit found in several saved
 repositories is credited to the one saved first, so a second clone or a worktree
 can show fewer commits than it contains. Repositories with no commits to show
 are left out.
+
+## JSON output
+
+To use the stats in a script, pass `-json`. It prints JSON instead of the
+heatmap:
+
+```sh
+go run . -json | jq '.summary.commits'
+go run . -json | jq -r '.daily[] | [.date, .commits] | @csv'
+```
+
+- `start` and `end` are the first and last days shown.
+- `summary` has `commits`, `active_days`, `current_streak`, `longest_streak`
+  and `busiest_day`. `current_streak` is `null` with `-back`, and `busiest_day`
+  is `null` if there are no commits.
+- `daily` has one entry per day, oldest first, including days with no commits.
+- `repositories` is only present with `-by-repo`, most commits first.
+
+`-json` works with `-days`, `-back`, `-email`, `-all-branches` and `-by-repo`.
+Repositories that cannot be read are reported on stderr and left out of the
+counts, and the exit code is still 0.
 
 ## Author emails
 
