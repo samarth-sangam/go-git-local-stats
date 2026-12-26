@@ -12,7 +12,8 @@ import (
 )
 
 const (
-	gitDir = ".git"
+	gitDir   = ".git"
+	headFile = "HEAD"
 )
 
 var (
@@ -25,6 +26,28 @@ func checkRepository(path string) error {
 		return err
 	}
 	return repo.Close()
+}
+
+func isBareRepository(path string) (bool, error) {
+	for _, name := range []string{"objects", "refs"} {
+		info, err := os.Stat(filepath.Join(path, name))
+		if err != nil || !info.IsDir() {
+			return false, nil
+		}
+	}
+
+	repo, err := gitrepo.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer repo.Close()
+
+	cfg, err := repo.Config()
+	if err != nil {
+		return false, err
+	}
+
+	return cfg.Core.IsBare, nil
 }
 
 func GetRepositoriesRecursively(folder string, foldersToExclude []string, out io.Writer) ([]string, error) {
@@ -71,6 +94,21 @@ func GetRepositoriesRecursively(folder string, foldersToExclude []string, out io
 		}
 
 		if !d.IsDir() {
+			if d.Name() != headFile {
+				return nil
+			}
+
+			repoPath := filepath.Dir(path)
+			bare, err := isBareRepository(repoPath)
+			if err != nil {
+				slog.Warn("Skipping repository "+repoPath, "error", err)
+				return nil
+			}
+			if bare {
+				fmt.Fprintln(out, repoPath)
+				folders = append(folders, repoPath)
+			}
+
 			return nil
 		}
 
