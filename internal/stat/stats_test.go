@@ -778,3 +778,18 @@ func TestWorktreeBranchIsCounted(t *testing.T) {
 	}
 	assert.Equal(t, total, 2, "shared commit counted once")
 }
+
+func TestMissingParentDoesNotHideSiblings(t *testing.T) {
+	dir, repo := initRepo(t)
+	base := commitWithParents(t, repo, "base")
+	bad := commitWithParents(t, repo, "bad", base)
+	good := commitWithParents(t, repo, "good", base)
+	commitWithParents(t, repo, "merge", bad, good)
+
+	hash := bad.String()
+	assert.NoError(t, os.Remove(filepath.Join(dir, ".git", "objects", hash[:2], hash[2:])))
+
+	commits, err := populateCommits(map[string]struct{}{"me@example.com": {}}, dir, currentWindow, false)
+	assert.ErrorIs(t, err, plumbing.ErrObjectNotFound)
+	assert.Equal(t, len(commits), 3, "merge, good and base")
+}

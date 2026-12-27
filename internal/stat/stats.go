@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -144,16 +145,33 @@ func branchTips(repo *git.Repository, allBranches bool) ([]plumbing.Hash, error)
 	return tips, nil
 }
 
-func walkFrom(repo *git.Repository, tip plumbing.Hash, visited map[plumbing.Hash]bool, visitFunc func(*object.Commit) error) error {
-	commit, err := repo.CommitObject(tip)
-	if err != nil {
-		return err
+func walk(repo *git.Repository, tips []plumbing.Hash, visit func(*object.Commit)) error {
+	var firstErr error
+	seen := make(map[plumbing.Hash]struct{})
+	stack := slices.Clone(tips)
+
+	for len(stack) > 0 {
+		hash := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+
+		if _, ok := seen[hash]; ok {
+			continue
+		}
+		seen[hash] = struct{}{}
+
+		commit, err := repo.CommitObject(hash)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+
+		visit(commit)
+		stack = append(stack, commit.ParentHashes...)
 	}
 
-	iterator := object.NewCommitPreorderIter(commit, visited, nil)
-	defer iterator.Close()
-
-	return iterator.ForEach(visitFunc)
+	return firstErr
 }
 
 func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window, allBranches bool) (map[plumbing.Hash]int, error) {
@@ -169,47 +187,32 @@ func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w 
 	}
 
 	commits := make(map[plumbing.Hash]int)
-	visited := make(map[plumbing.Hash]bool)
 	since := getBeginningOfDay(w.end).AddDate(0, 0, -(w.oldestDay() + 7))
 	offset := calcOffset(w.end)
 	endDay := getBeginningOfDay(w.end)
 
-	visitFunc := func(c *object.Commit) error {
-		visited[c.Hash] = true
-
+	err = walk(repo, tips, func(c *object.Commit) {
 		if c.Committer.When.Before(since) {
-			return nil
+			return
 		}
 
 		if _, ok := lowercaseEmailsSet[strings.ToLower(c.Author.Email)]; !ok {
-			return nil
+			return
 		}
 
 		if !w.current && getBeginningOfDay(c.Author.When.In(w.end.Location())).After(endDay) {
-			return nil
+			return
 		}
 
 		daysAgo := countDaysSinceDate(c.Author.When, w.end, w.oldestDay())
 		if daysAgo == outOfRange {
-			return nil
+			return
 		}
 
 		commits[c.Hash] = daysAgo + offset
-		return nil
-	}
+	})
 
-	var firstErr error
-	for _, tip := range tips {
-		if visited[tip] {
-			continue
-		}
-
-		if err := walkFrom(repo, tip, visited, visitFunc); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-
-	return commits, firstErr
+	return commits, err
 }
 
 func initialCommitMap(daysInMap int) map[int]int {
