@@ -5,12 +5,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"slices"
 	"time"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/cli"
 	"github.com/samarth-sangam/go-git-local-stats/internal/color"
+	"github.com/samarth-sangam/go-git-local-stats/internal/commitcache"
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
 	"github.com/samarth-sangam/go-git-local-stats/internal/emails"
 	"github.com/samarth-sangam/go-git-local-stats/internal/gitconfig"
@@ -45,6 +47,15 @@ func authorEmails(flagEmail string, saved []string) ([]string, error) {
 	return append([]string{email}, saved...), nil
 }
 
+func commitCacheDir() string {
+	dir, err := commitcache.DefaultDir()
+	if err != nil {
+		slog.Warn("Could not find the cache folder, continuing without a cache", "error", err)
+		return ""
+	}
+	return dir
+}
+
 func run(args []string, out, errOut io.Writer) int {
 	opts, err := cli.ParseOptions(args, errOut)
 	if err != nil {
@@ -68,7 +79,7 @@ func run(args []string, out, errOut io.Writer) int {
 	}
 
 	if opts.Remove != "" {
-		if err := scan.RemoveFolder(opts.Remove, false, out); err != nil {
+		if err := scan.RemoveFolder(opts.Remove, false, commitCacheDir(), out); err != nil {
 			fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
 			return 1
 		}
@@ -76,7 +87,7 @@ func run(args []string, out, errOut io.Writer) int {
 	}
 
 	if opts.RemoveRecursive != "" {
-		if err := scan.RemoveFolder(opts.RemoveRecursive, true, out); err != nil {
+		if err := scan.RemoveFolder(opts.RemoveRecursive, true, commitCacheDir(), out); err != nil {
 			fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
 			return 1
 		}
@@ -135,6 +146,11 @@ func run(args []string, out, errOut io.Writer) int {
 		Color:       color.Enabled(opts.Color, out),
 		Width:       terminal.Width(out),
 	}
+
+	if !opts.NoCache {
+		statOpts.CacheDir = commitCacheDir()
+	}
+
 	err = stat.Stats(authors, cfg.Repositories, time.Now(), statOpts, out)
 	if err != nil {
 		fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)

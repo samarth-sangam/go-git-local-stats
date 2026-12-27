@@ -11,7 +11,7 @@ import (
 
 	"github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/plumbing"
-	"github.com/go-git/go-git/v6/plumbing/object"
+	"github.com/samarth-sangam/go-git-local-stats/internal/commitcache"
 	"github.com/samarth-sangam/go-git-local-stats/internal/gitrepo"
 	"golang.org/x/sync/errgroup"
 )
@@ -38,6 +38,7 @@ type Options struct {
 	JSON        bool
 	Color       bool
 	Width       int
+	CacheDir    string
 }
 
 type column [7]int
@@ -49,8 +50,9 @@ type window struct {
 }
 
 type repoResult struct {
-	commits map[plumbing.Hash]int
-	err     error
+	commits  map[plumbing.Hash]int
+	err      error
+	cacheErr error
 }
 
 func (w window) oldestDay() int {
@@ -145,7 +147,27 @@ func branchTips(repo *git.Repository, allBranches bool) ([]plumbing.Hash, error)
 	return tips, nil
 }
 
-func walk(repo *git.Repository, tips []plumbing.Hash, visit func(*object.Commit)) error {
+func loadCommit(repo *git.Repository, cache *commitcache.Cache, hash plumbing.Hash) (commitcache.Commit, error) {
+	if commit, ok := cache.Get(hash); ok {
+		return commit, nil
+	}
+
+	object, err := repo.CommitObject(hash)
+	if err != nil {
+		return commitcache.Commit{}, err
+	}
+
+	commit := commitcache.Commit{
+		Parents:   object.ParentHashes,
+		Email:     strings.ToLower(object.Author.Email),
+		Author:    object.Author.When.Unix(),
+		Committer: object.Committer.When.Unix(),
+	}
+	cache.Put(hash, commit)
+	return commit, nil
+}
+
+func walk(repo *git.Repository, cache *commitcache.Cache, tips []plumbing.Hash, visit func(plumbing.Hash, commitcache.Commit)) error {
 	var firstErr error
 	seen := make(map[plumbing.Hash]struct{})
 	stack := slices.Clone(tips)
@@ -159,7 +181,7 @@ func walk(repo *git.Repository, tips []plumbing.Hash, visit func(*object.Commit)
 		}
 		seen[hash] = struct{}{}
 
-		commit, err := repo.CommitObject(hash)
+		commit, err := loadCommit(repo, cache, hash)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -167,14 +189,14 @@ func walk(repo *git.Repository, tips []plumbing.Hash, visit func(*object.Commit)
 			continue
 		}
 
-		visit(commit)
-		stack = append(stack, commit.ParentHashes...)
+		visit(hash, commit)
+		stack = append(stack, commit.Parents...)
 	}
 
 	return firstErr
 }
 
-func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window, allBranches bool) (map[plumbing.Hash]int, error) {
+func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window, allBranches bool, cache *commitcache.Cache) (map[plumbing.Hash]int, error) {
 	repo, err := gitrepo.Open(repoPath)
 	if err != nil {
 		return nil, err
@@ -191,25 +213,26 @@ func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w 
 	offset := calcOffset(w.end)
 	endDay := getBeginningOfDay(w.end)
 
-	err = walk(repo, tips, func(c *object.Commit) {
-		if c.Committer.When.Before(since) {
+	err = walk(repo, cache, tips, func(hash plumbing.Hash, c commitcache.Commit) {
+		if time.Unix(c.Committer, 0).Before(since) {
 			return
 		}
 
-		if _, ok := lowercaseEmailsSet[strings.ToLower(c.Author.Email)]; !ok {
+		if _, ok := lowercaseEmailsSet[c.Email]; !ok {
 			return
 		}
 
-		if !w.current && getBeginningOfDay(c.Author.When.In(w.end.Location())).After(endDay) {
+		authored := time.Unix(c.Author, 0)
+		if !w.current && getBeginningOfDay(authored.In(w.end.Location())).After(endDay) {
 			return
 		}
 
-		daysAgo := countDaysSinceDate(c.Author.When, w.end, w.oldestDay())
+		daysAgo := countDaysSinceDate(authored, w.end, w.oldestDay())
 		if daysAgo == outOfRange {
 			return
 		}
 
-		commits[c.Hash] = daysAgo + offset
+		commits[hash] = daysAgo + offset
 	})
 
 	return commits, err
@@ -237,7 +260,7 @@ func mergeCommits(total map[int]int, seen map[plumbing.Hash]struct{}, repo map[p
 	return added
 }
 
-func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, allBranches bool) (map[int]int, []int) {
+func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, allBranches bool, cacheDir string) (map[int]int, []int) {
 	lowercaseEmailsSet := make(map[string]struct{}, len(emails))
 	for _, email := range emails {
 		lowercaseEmailsSet[strings.ToLower(email)] = struct{}{}
@@ -249,8 +272,9 @@ func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, all
 	group.SetLimit(maxScanWorkers)
 	for i, path := range repos {
 		group.Go(func() error {
-			commits, err := populateCommits(lowercaseEmailsSet, path, w, allBranches)
-			results[i] = repoResult{commits: commits, err: err}
+			cache, openErr := commitcache.Open(cacheDir, path)
+			commits, err := populateCommits(lowercaseEmailsSet, path, w, allBranches, cache)
+			results[i] = repoResult{commits: commits, err: err, cacheErr: errors.Join(openErr, cache.Save())}
 			return nil
 		})
 	}
@@ -261,6 +285,9 @@ func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, all
 	counts := make([]int, len(repos))
 
 	for i, result := range results {
+		if result.cacheErr != nil {
+			slog.Warn("Could not use the commit cache for "+repos[i], "error", result.cacheErr)
+		}
 		switch {
 		case errors.Is(result.err, errEmptyRepo):
 			slog.Warn("Repo is empty " + repos[i])
@@ -397,7 +424,7 @@ func printCommitStats(out io.Writer, commits map[int]int, w window, opts Options
 
 func Stats(emails []string, repos []string, now time.Time, opts Options, out io.Writer) error {
 	w := newWindow(now, opts.Back, opts.Days)
-	commits, counts := getCommitsFromRepositoriesBy(emails, repos, w, opts.AllBranches)
+	commits, counts := getCommitsFromRepositoriesBy(emails, repos, w, opts.AllBranches, opts.CacheDir)
 	s := summarize(commits, w)
 	r := rankRepos(repos, counts)
 	if opts.JSON {

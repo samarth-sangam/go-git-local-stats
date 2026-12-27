@@ -27,6 +27,7 @@ type Options struct {
 	ByRepo          bool
 	JSON            bool
 	Color           string
+	NoCache         bool
 }
 
 func (o Options) Validate() error {
@@ -98,8 +99,8 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	flags.StringVar(&opts.Email, "email", "", "the only author email to report on (default: your global Git user.email plus saved emails)")
 	flags.BoolVar(&opts.ShowVersion, "version", false, "print the version and exit")
 	flags.IntVar(&opts.Back, "back", 0, "go back this many 6-month periods, 0 to 20 (1 shows 12 to 6 months ago)")
-	flags.StringVar(&opts.Remove, "remove", "", "remove the saved repository at this path (nothing on disk is deleted)")
-	flags.StringVar(&opts.RemoveRecursive, "remove-recursive", "", "remove the saved repositories at and beneath this path (nothing on disk is deleted)")
+	flags.StringVar(&opts.Remove, "remove", "", "remove the saved repository at this path (your repository files are not touched)")
+	flags.StringVar(&opts.RemoveRecursive, "remove-recursive", "", "remove the saved repositories at and beneath this path (your repository files are not touched)")
 	flags.StringVar(&opts.AddEmail, "add-email", "", "save an extra author email to count (case is ignored)")
 	flags.StringVar(&opts.RemoveEmail, "remove-email", "", "remove a saved author email")
 	flags.IntVar(&opts.Days, "days", stat.DefaultDays, "number of days to show, counting today (1 to 366); cannot be combined with -back")
@@ -108,6 +109,7 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	flags.BoolVar(&opts.ByRepo, "by-repo", false, "also show the number of commits in each repository")
 	flags.BoolVar(&opts.JSON, "json", false, "print the stats as JSON instead of a heatmap")
 	flags.StringVar(&opts.Color, "color", color.Auto, "color `mode`: auto, always or never (auto colors only a terminal and respects NO_COLOR)")
+	flags.BoolVar(&opts.NoCache, "no-cache", false, "read every commit from Git, without reading or writing the commit cache")
 	flags.Usage = func() {
 		fmt.Fprintf(errOut, "Usage: go-git-local-stats [options]\n\n")
 		flags.PrintDefaults()

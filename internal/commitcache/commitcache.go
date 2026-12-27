@@ -23,6 +23,7 @@ type Commit struct {
 const (
 	version  = 1
 	dirChmod = 0o700
+	dirName  = "go-git-local-stats"
 )
 
 var errInvalid = errors.New("commit cache is invalid")
@@ -44,6 +45,14 @@ type cacheFile struct {
 	Version int
 	Emails  []string
 	Commits []fileCommit
+}
+
+func DefaultDir() (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, dirName), nil
 }
 
 func cachePath(dir, repo string) string {

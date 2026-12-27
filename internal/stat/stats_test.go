@@ -217,14 +217,14 @@ func TestPopulateCommits(t *testing.T) {
 	set := map[string]struct{}{target: {}}
 
 	t.Run("not a repo", func(t *testing.T) {
-		_, err := populateCommits(set, t.TempDir(), currentWindow, false)
+		_, err := populateCommits(set, t.TempDir(), currentWindow, false, memoryCache(t))
 		assert.Error(t, err)
 	})
 
 	t.Run("empty repo", func(t *testing.T) {
 		dir, _ := initRepo(t)
 
-		commits, err := populateCommits(set, dir, currentWindow, false)
+		commits, err := populateCommits(set, dir, currentWindow, false, memoryCache(t))
 		assert.ErrorIs(t, err, errEmptyRepo)
 		assert.MapEqual(t, countByDay(commits), map[int]int{})
 	})
@@ -240,7 +240,7 @@ func TestPopulateCommits(t *testing.T) {
 		commitAs(t, repo, "other@example.com", fixedNow.AddDate(0, 0, -1))
 		commitAs(t, repo, target, fixedNow.AddDate(0, 0, -daysAgoInRange))
 
-		commits, err := populateCommits(set, dir, currentWindow, false)
+		commits, err := populateCommits(set, dir, currentWindow, false, memoryCache(t))
 		assert.NoError(t, err)
 		assert.MapEqual(t, countByDay(commits), map[int]int{daysAgoInRange + calcOffset(fixedNow): 1})
 	})
@@ -251,7 +251,7 @@ func TestPopulateCommits(t *testing.T) {
 		commitAs(t, repo, target, fixedNow.Add(-1*time.Hour))
 
 		key := calcOffset(fixedNow)
-		commits, err := populateCommits(set, dir, currentWindow, false)
+		commits, err := populateCommits(set, dir, currentWindow, false, memoryCache(t))
 		assert.NoError(t, err)
 		assert.MapEqual(t, countByDay(commits), map[int]int{key: 2})
 	})
@@ -265,7 +265,7 @@ func TestGetCommitsFromRepositoriesBy(t *testing.T) {
 	}
 
 	repos := []string{dir, t.TempDir(), dir}
-	got, counts := getCommitsFromRepositoriesBy([]string{"ME@example.com"}, repos, currentWindow, false)
+	got, counts := getCommitsFromRepositoriesBy([]string{"ME@example.com"}, repos, currentWindow, false, "")
 
 	want := make(map[int]int, DefaultDays)
 	for k := range DefaultDays {
@@ -349,7 +349,7 @@ func TestPopulateCommitPages(t *testing.T) {
 				if days, ok := c.daysBeforeEnd[back]; ok {
 					want[days+offset] = 1
 				}
-				got, err := populateCommits(set, dir, newWindow(fixedNow, back, DefaultDays), false)
+				got, err := populateCommits(set, dir, newWindow(fixedNow, back, DefaultDays), false, memoryCache(t))
 				assert.NoError(t, err)
 				assert.MapEqual(t, countByDay(got), want, "back %d", back)
 			}
@@ -374,7 +374,7 @@ func TestGetCommitsKeepsOldestDays(t *testing.T) {
 	dir, repo := initRepo(t)
 	commitAs(t, repo, target, fixedNow.AddDate(0, 0, -(DefaultDays-1)))
 
-	got, _ := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false)
+	got, _ := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false, "")
 	assert.Equal(t, got[DefaultDays-1+calcOffset(fixedNow)], 1)
 }
 
@@ -390,11 +390,11 @@ func TestPartialHistoryIsCounted(t *testing.T) {
 	assert.NoError(t, os.Remove(filepath.Join(dir, ".git", "objects", hash[:2], hash[2:])))
 
 	key := 1 + calcOffset(fixedNow)
-	commits, err := populateCommits(map[string]struct{}{target: {}}, dir, currentWindow, false)
+	commits, err := populateCommits(map[string]struct{}{target: {}}, dir, currentWindow, false, memoryCache(t))
 	assert.Error(t, err)
 	assert.MapEqual(t, countByDay(commits), map[int]int{key: 1})
 
-	got, counts := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false)
+	got, counts := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false, "")
 	assert.Equal(t, got[key], 1)
 	assert.SliceEqual(t, counts, []int{1})
 }
@@ -414,7 +414,7 @@ func TestGetCommitsFromManyRepositories(t *testing.T) {
 		repos = append(repos, dir)
 	}
 
-	got, _ := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false)
+	got, _ := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false, "")
 	assert.MapEqual(t, got, want)
 }
 
@@ -444,7 +444,7 @@ func TestWarningsFollowRepoOrder(t *testing.T) {
 		}
 	}
 
-	getCommitsFromRepositoriesBy([]string{"me@example.com"}, repos, currentWindow, false)
+	getCommitsFromRepositoriesBy([]string{"me@example.com"}, repos, currentWindow, false, "")
 
 	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
 	assert.RequireEqual(t, len(lines), len(want), "warnings")
@@ -483,7 +483,7 @@ func BenchmarkGetCommits(b *testing.B) {
 	}
 
 	for b.Loop() {
-		getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false)
+		getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false, "")
 	}
 }
 
@@ -520,7 +520,7 @@ func TestPopulateCommitsHonoursDays(t *testing.T) {
 			commitAs(t, repo, target, fixedNow.AddDate(0, 0, -days))
 			commitAs(t, repo, target, fixedNow.AddDate(0, 0, -(days-1)))
 
-			got, err := populateCommits(set, dir, newWindow(fixedNow, 0, days), false)
+			got, err := populateCommits(set, dir, newWindow(fixedNow, 0, days), false, memoryCache(t))
 			assert.NoError(t, err)
 			assert.MapEqual(t, countByDay(got), map[int]int{days - 1 + offset: 1})
 		})
@@ -597,7 +597,7 @@ func TestSharedCommitsAreCountedOnce(t *testing.T) {
 	}
 
 	for _, repos := range [][]string{{dirA, dirB}, {dirB, dirA}} {
-		got, counts := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false)
+		got, counts := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false, "")
 		assert.MapEqual(t, got, want)
 		assert.SliceEqual(t, counts, []int{2, 1})
 	}
@@ -698,11 +698,11 @@ func TestPopulateCommitsAllBranches(t *testing.T) {
 			dir, repo := initRepo(t)
 			c.setup(t, repo)
 
-			off, err := populateCommits(set, dir, currentWindow, false)
+			off, err := populateCommits(set, dir, currentWindow, false, memoryCache(t))
 			assert.ErrorIs(t, err, c.offErr, "flag off")
 			assert.Equal(t, len(off), c.off, "flag off")
 
-			on, err := populateCommits(set, dir, currentWindow, true)
+			on, err := populateCommits(set, dir, currentWindow, true, memoryCache(t))
 			assert.ErrorIs(t, err, c.onErr, "flag on")
 			assert.Equal(t, len(on), c.on, "flag on")
 		})
@@ -722,7 +722,7 @@ func TestBrokenBranchDoesNotHideOthers(t *testing.T) {
 	hash := bad.String()
 	assert.NoError(t, os.Remove(filepath.Join(dir, ".git", "objects", hash[:2], hash[2:])))
 
-	commits, err := populateCommits(map[string]struct{}{"me@example.com": {}}, dir, currentWindow, true)
+	commits, err := populateCommits(map[string]struct{}{"me@example.com": {}}, dir, currentWindow, true, memoryCache(t))
 	assert.ErrorIs(t, err, plumbing.ErrObjectNotFound)
 	assert.Equal(t, len(commits), 2, "base and good")
 }
@@ -737,7 +737,7 @@ func TestSymlinkedRepositoryIsCounted(t *testing.T) {
 		t.Skipf("cannot create symlinks here: %v", err)
 	}
 
-	got, err := populateCommits(map[string]struct{}{target: {}}, link, currentWindow, false)
+	got, err := populateCommits(map[string]struct{}{target: {}}, link, currentWindow, false, memoryCache(t))
 	assert.NoError(t, err)
 	assert.Equal(t, len(got), 1, "commits")
 }
@@ -763,15 +763,15 @@ func TestWorktreeBranchIsCounted(t *testing.T) {
 	}
 
 	emails := map[string]struct{}{"me@example.com": {}}
-	main, err := populateCommits(emails, dir, currentWindow, false)
+	main, err := populateCommits(emails, dir, currentWindow, false, memoryCache(t))
 	assert.NoError(t, err)
 	assert.Equal(t, len(main), 1, "main checkout: base")
 
-	linked, err := populateCommits(emails, worktree, currentWindow, false)
+	linked, err := populateCommits(emails, worktree, currentWindow, false, memoryCache(t))
 	assert.NoError(t, err)
 	assert.Equal(t, len(linked), 2, "worktree: base and feature")
 
-	commits, _ := getCommitsFromRepositoriesBy([]string{"me@example.com"}, []string{dir, worktree}, currentWindow, false)
+	commits, _ := getCommitsFromRepositoriesBy([]string{"me@example.com"}, []string{dir, worktree}, currentWindow, false, "")
 	total := 0
 	for _, count := range commits {
 		total += count
@@ -789,7 +789,7 @@ func TestMissingParentDoesNotHideSiblings(t *testing.T) {
 	hash := bad.String()
 	assert.NoError(t, os.Remove(filepath.Join(dir, ".git", "objects", hash[:2], hash[2:])))
 
-	commits, err := populateCommits(map[string]struct{}{"me@example.com": {}}, dir, currentWindow, false)
+	commits, err := populateCommits(map[string]struct{}{"me@example.com": {}}, dir, currentWindow, false, memoryCache(t))
 	assert.ErrorIs(t, err, plumbing.ErrObjectNotFound)
 	assert.Equal(t, len(commits), 3, "merge, good and base")
 }

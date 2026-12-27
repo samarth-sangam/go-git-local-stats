@@ -5,6 +5,7 @@ import (
 	"encoding/gob"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -92,4 +93,42 @@ func TestEmptyDirStaysInMemory(t *testing.T) {
 	c.Put(hashOf("a"), Commit{})
 	assert.NoError(t, c.Save())
 	assert.NoError(t, Remove("", repo))
+}
+
+func TestSaveSkipsUnchangedCache(t *testing.T) {
+	dir := t.TempDir()
+	c, err := Open(dir, repo)
+	assert.NoError(t, err)
+	c.Put(hashOf("a"), Commit{Email: "me@example.com"})
+	assert.NoError(t, c.Save())
+
+	reopened, err := Open(dir, repo)
+	assert.NoError(t, err)
+
+	for name, cache := range map[string]*Cache{"after saving": c, "after reopening": reopened} {
+		t.Run(name, func(t *testing.T) {
+			assert.NoError(t, Remove(dir, repo))
+			assert.NoError(t, cache.Save())
+			_, err := os.Stat(cachePath(dir, repo))
+			assert.ErrorIs(t, err, os.ErrNotExist)
+		})
+	}
+}
+
+func TestSaveUsesPrivatePermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not use Unix permissions")
+	}
+
+	dir := filepath.Join(t.TempDir(), "cache")
+	c, err := Open(dir, repo)
+	assert.NoError(t, err)
+	c.Put(hashOf("a"), Commit{Email: "me@example.com"})
+	assert.NoError(t, c.Save())
+
+	for path, want := range map[string]os.FileMode{dir: 0o700, cachePath(dir, repo): 0o600} {
+		info, err := os.Stat(path)
+		assert.NoError(t, err)
+		assert.Equal(t, info.Mode().Perm(), want, "%s", path)
+	}
 }
