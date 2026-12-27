@@ -28,6 +28,7 @@ commits by day. Repositories are added once and stored for later use.
 - Optionally prints the stats as JSON for scripts
 - Prints plain text when piped or redirected, and respects `NO_COLOR`
 - Fits the heatmap to the width of your terminal
+- Caches commits so large repositories load quickly after the first run
 
 ## Requirements
 
@@ -113,7 +114,8 @@ Remove a folder and every saved repository beneath it:
 go run . -remove-recursive /path/to/projects
 ```
 
-This only changes the saved list; nothing on disk is deleted. It also works for
+This removes the repository from the saved list and deletes its
+[cache](#cache) file. Your repository files are not touched. It also works for
 repositories you have already moved or deleted.
 
 ## List repositories and emails
@@ -347,6 +349,20 @@ Repositories that are already saved are not removed when you add a name here.
 optional; files without it work as before. Entries are stored in lowercase,
 duplicates are removed, and each must be one address with no spaces, for
 example `name@example.com`.
+
+## Cache
+
+Commits are cached after the first run, so later runs only read new ones. There
+is one file per repository in your user cache folder:
+
+- macOS: `~/Library/Caches/go-git-local-stats`
+- Linux: `$XDG_CACHE_HOME/go-git-local-stats`, or `~/.cache/go-git-local-stats`
+- Windows: `%LocalAppData%\go-git-local-stats`
+
+The files hold commit hashes, dates and author emails, and are readable only by
+you on macOS and Linux. The folder is safe to delete at any time.
+
+To read everything from Git without using the cache, pass `-no-cache`.
 
 ## Testing
 

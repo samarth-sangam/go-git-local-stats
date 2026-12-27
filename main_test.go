@@ -15,6 +15,7 @@ import (
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
+	"github.com/samarth-sangam/go-git-local-stats/internal/commitcache"
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
 	"github.com/samarth-sangam/go-git-local-stats/internal/gitconfig"
 )
@@ -29,6 +30,7 @@ func isolate(t *testing.T, globalConfig string) string {
 	gitConfig := filepath.Join(t.TempDir(), "gitconfig")
 	assert.NoError(t, os.WriteFile(gitConfig, []byte(globalConfig), 0600))
 	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Chdir(t.TempDir())
 
 	return filepath.Join(home, ".go-git-local-stats")
@@ -61,6 +63,7 @@ func TestRunReportsUnexpectedArguments(t *testing.T) {
 func TestRunRemove(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	saved := filepath.Join(home, ".go-git-local-stats")
 	assert.NoError(t, os.WriteFile(saved, []byte("/git/work/api\n/git/other"), 0600))
 
@@ -359,4 +362,47 @@ func TestRunColor(t *testing.T) {
 		assert.Equal(t, errOut.String(), "", "%v", c.args)
 		assert.Equal(t, strings.Contains(out.String(), "\033"), c.want, "%v", c.args)
 	}
+}
+
+func cacheFiles(t *testing.T) []string {
+	t.Helper()
+	dir, err := commitcache.DefaultDir()
+	assert.NoError(t, err)
+	files, err := filepath.Glob(filepath.Join(dir, "*"))
+	assert.NoError(t, err)
+	return files
+}
+
+func TestRunCache(t *testing.T) {
+	configFile := isolate(t, globalEmailConfig)
+
+	var repos []string
+	for range 2 {
+		dir := t.TempDir()
+		repo, err := git.PlainInit(dir, false)
+		assert.NoError(t, err)
+		wt, err := repo.Worktree()
+		assert.NoError(t, err)
+		sig := &object.Signature{Name: "me", Email: "global@example.com", When: time.Now()}
+		_, err = wt.Commit("c", &git.CommitOptions{Author: sig, Committer: sig, AllowEmptyCommits: true})
+		assert.NoError(t, err)
+		repos = append(repos, dir)
+	}
+	assert.NoError(t, config.Save(configFile, config.Config{Repositories: repos}))
+
+	assert.Equal(t, run([]string{"-no-cache"}, io.Discard, io.Discard), 0)
+	assert.Equal(t, len(cacheFiles(t)), 0, "-no-cache writes nothing")
+
+	assert.Equal(t, run(nil, io.Discard, io.Discard), 0)
+	assert.Equal(t, len(cacheFiles(t)), 2)
+
+	assert.NoError(t, os.RemoveAll(repos[0]))
+	assert.Equal(t, run([]string{"-remove", repos[0]}, io.Discard, io.Discard), 0)
+
+	dir, err := commitcache.DefaultDir()
+	assert.NoError(t, err)
+	left := cacheFiles(t)
+	assert.RequireEqual(t, len(left), 1)
+	assert.NoError(t, commitcache.Remove(dir, repos[1]))
+	assert.Equal(t, len(cacheFiles(t)), 0, "the kept repository's file was left")
 }

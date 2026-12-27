@@ -182,10 +182,10 @@ func TestRemoveFolder(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NoError(t, config.Save(file, config.Config{Repositories: []string{"/git/work/api", "/git/other"}}))
 
-	assert.Error(t, RemoveFolder("/git/work", false, io.Discard))
+	assert.Error(t, RemoveFolder("/git/work", false, "", io.Discard))
 
 	out := &bytes.Buffer{}
-	assert.NoError(t, RemoveFolder("/git/work", true, out))
+	assert.NoError(t, RemoveFolder("/git/work", true, "", out))
 	assert.Contains(t, out.String(), "Successfully removed 1")
 
 	assert.SliceEqual(t, savedConfig(t).Repositories, []string{"/git/other"})
@@ -200,8 +200,8 @@ func TestRemoveFolderRelativePath(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NoError(t, config.Save(file, config.Config{Repositories: []string{repo, "old", "/git/other"}}))
 
-	assert.NoError(t, RemoveFolder("proj", false, io.Discard))
-	assert.NoError(t, RemoveFolder("old", false, io.Discard))
+	assert.NoError(t, RemoveFolder("proj", false, "", io.Discard))
+	assert.NoError(t, RemoveFolder("old", false, "", io.Discard))
 
 	assert.SliceEqual(t, savedConfig(t).Repositories, []string{"/git/other"})
 }
@@ -237,7 +237,7 @@ func TestCacheFolderAndRemoveKeepExclude(t *testing.T) {
 	assert.SliceEqual(t, got.Repositories, []string{"/git/a", repo}, "after add")
 	assert.SliceEqual(t, got.Exclude, []string{"build"}, "exclude after add")
 
-	assert.NoError(t, RemoveFolder("/git/a", false, io.Discard))
+	assert.NoError(t, RemoveFolder("/git/a", false, "", io.Discard))
 	got, err = config.Load(file)
 	assert.NoError(t, err)
 	assert.SliceEqual(t, got.Repositories, []string{repo}, "after remove")
@@ -391,7 +391,7 @@ func TestCacheFolderFollowsSymlinkedRoot(t *testing.T) {
 	assert.NoError(t, CacheFolder(link, io.Discard))
 	assert.SliceEqual(t, savedConfig(t).Repositories, []string{filepath.Join(link, "proj")})
 
-	assert.NoError(t, RemoveFolder(link, true, io.Discard))
+	assert.NoError(t, RemoveFolder(link, true, "", io.Discard))
 	assert.SliceEqual(t, savedConfig(t).Repositories, []string{})
 }
 

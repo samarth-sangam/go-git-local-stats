@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/samarth-sangam/go-git-local-stats/internal/commitcache"
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
 	"github.com/samarth-sangam/go-git-local-stats/internal/gitrepo"
 )
@@ -216,7 +217,7 @@ func splitRepos(currentRepos []string, pathToRemove, absolutePath string, recurs
 	return
 }
 
-func RemoveFolder(pathToRemove string, recursive bool, out io.Writer) error {
+func RemoveFolder(pathToRemove string, recursive bool, cacheDir string, out io.Writer) error {
 	absolutePathToRemove, err := filepath.Abs(pathToRemove)
 	if err != nil {
 		return &config.FileError{
@@ -255,6 +256,12 @@ func RemoveFolder(pathToRemove string, recursive bool, out io.Writer) error {
 	cfg.Repositories = kept
 	if err := config.Save(file, cfg); err != nil {
 		return err
+	}
+
+	for _, repo := range removed {
+		if err := commitcache.Remove(cacheDir, repo); err != nil {
+			slog.Warn("Could not remove the commit cache for "+repo, "error", err)
+		}
 	}
 
 	fmt.Fprintf(out, "Removed repositories:\n\n")
