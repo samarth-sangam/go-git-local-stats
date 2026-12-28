@@ -206,7 +206,8 @@ date range above the heatmap, since short ranges may not show a month name.
 Each week is four characters wide, so 366 days needs a terminal up to 221
 columns wide, compared with up to 117 for the default. In a narrower terminal,
 only the latest weeks that fit are drawn, and a line above the heatmap says how
-many. The summary, `-by-repo` and `-json` still cover the whole period.
+many. The summary, `-by-weekday`, `-by-repo` and `-json` still cover the whole
+period.
 
 To see every week, scroll sideways: keep the colors and pipe to `less`:
 

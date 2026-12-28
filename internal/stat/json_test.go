@@ -72,14 +72,21 @@ func TestStatsJSONTotalsAgree(t *testing.T) {
 	commitAs(t, repoB, jsonTarget, fixedNow.AddDate(0, 0, -3))
 	commitAs(t, repoB, jsonTarget, fixedNow.AddDate(0, 0, -2))
 
-	_, r := statsJSON(t, []string{dirA, dirB}, fixedNow, Options{Days: DefaultDays, ByRepo: true})
+	_, r := statsJSON(t, []string{dirA, dirB}, fixedNow, Options{Days: DefaultDays, ByRepo: true, ByWeekday: true})
 
 	daily := 0
 	for _, day := range r.Daily {
 		daily += day.Commits
 	}
+
+	weekdays := 0
+	for _, day := range r.Weekdays {
+		weekdays += day.Commits
+	}
+
 	assert.Equal(t, r.Summary.Commits, 3)
 	assert.Equal(t, daily, 3)
+	assert.Equal(t, weekdays, 3)
 	assert.SliceEqual(t, r.Repositories, []jsonRepo{{dirB, 2}, {dirA, 1}})
 }
 
