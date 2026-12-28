@@ -331,3 +331,18 @@ func TestParseOptionsColor(t *testing.T) {
 		assert.Equal(t, errOut.String(), fmt.Sprintf("invalid -color value %q: must be auto, always or never\n", value))
 	}
 }
+
+func TestParseOptionsByWeekday(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want bool
+	}{
+		{nil, false},
+		{[]string{"-by-weekday"}, true},
+		{[]string{"-by-weekday", "-by-repo", "-json", "-back", "1"}, true},
+	} {
+		opts, err := ParseOptions(c.args, &bytes.Buffer{})
+		assert.NoError(t, err, "%v", c.args)
+		assert.Equal(t, opts.ByWeekday, c.want, "%v", c.args)
+	}
+}

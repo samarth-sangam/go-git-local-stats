@@ -28,6 +28,7 @@ type Options struct {
 	JSON            bool
 	Color           string
 	NoCache         bool
+	ByWeekday       bool
 }
 
 func (o Options) Validate() error {
@@ -110,6 +111,7 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	flags.BoolVar(&opts.JSON, "json", false, "print the stats as JSON instead of a heatmap")
 	flags.StringVar(&opts.Color, "color", color.Auto, "color `mode`: auto, always or never (auto colors only a terminal and respects NO_COLOR)")
 	flags.BoolVar(&opts.NoCache, "no-cache", false, "read every commit from Git, without reading or writing the commit cache")
+	flags.BoolVar(&opts.ByWeekday, "by-weekday", false, "also show the number of commits on each day of the week")
 	flags.Usage = func() {
 		fmt.Fprintf(errOut, "Usage: go-git-local-stats [options]\n\n")
 		flags.PrintDefaults()

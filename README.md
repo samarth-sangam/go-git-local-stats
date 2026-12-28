@@ -24,6 +24,7 @@ commits by day. Repositories are added once and stored for later use.
 - Optionally counts commits on every local and remote-tracking branch
 - Summarizes total commits, active days, streaks and your busiest day
 - Lists saved repositories and emails, marking repositories that cannot be read
+- Optionally breaks the total down by day of the week
 - Optionally breaks the total down by repository
 - Optionally prints the stats as JSON for scripts
 - Prints plain text when piped or redirected, and respects `NO_COLOR`
@@ -226,6 +227,29 @@ yet today, the current streak counts up to yesterday. Streaks only cover the
 displayed period, so `-days 7` never shows more than 7. The current streak is
 not shown with `-back`. If two days tie for busiest, the most recent is shown.
 
+To also see how many commits you made on each day of the week, pass
+`-by-weekday`:
+
+```sh
+go run . -by-weekday
+```
+
+```text
+Commits by weekday:
+
+Sun   1  ###
+Mon   0
+Tue   5  ################
+Wed   0
+Thu   0
+Fri  12  ########################################
+Sat   6  ####################
+```
+
+These are totals for the displayed period, not averages. Unless the period is a
+whole number of weeks, some weekdays occur once more than others, which matters
+most for short periods such as `-days 10`.
+
 To also see how many commits came from each repository, pass `-by-repo`:
 
 ```sh
@@ -260,8 +284,11 @@ go run . -json | jq -r '.daily[] | [.date, .commits] | @csv'
   is `null` if there are no commits.
 - `daily` has one entry per day, oldest first, including days with no commits.
 - `repositories` is only present with `-by-repo`, most commits first.
+- `weekdays` is only present with `-by-weekday`. It always has seven entries,
+  Sunday first.
 
-`-json` works with `-days`, `-back`, `-email`, `-all-branches` and `-by-repo`.
+`-json` works with `-days`, `-back`, `-email`, `-all-branches`, `-by-repo` and
+`-by-weekday`.
 Repositories that cannot be read are reported on stderr and left out of the
 counts, and the exit code is still 0.
 

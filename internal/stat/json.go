@@ -24,12 +24,18 @@ type jsonSummary struct {
 	BusiestDay    *dayCount `json:"busiest_day"`
 }
 
+type jsonWeekday struct {
+	Weekday string `json:"weekday"`
+	Commits int    `json:"commits"`
+}
+
 type report struct {
-	Start        string      `json:"start"`
-	End          string      `json:"end"`
-	Summary      jsonSummary `json:"summary"`
-	Daily        []dayCount  `json:"daily"`
-	Repositories []jsonRepo  `json:"repositories,omitzero"`
+	Start        string        `json:"start"`
+	End          string        `json:"end"`
+	Summary      jsonSummary   `json:"summary"`
+	Daily        []dayCount    `json:"daily"`
+	Weekdays     []jsonWeekday `json:"weekdays,omitzero"`
+	Repositories []jsonRepo    `json:"repositories,omitzero"`
 }
 
 func dateDaysAgo(end time.Time, daysAgo int) string {
@@ -75,6 +81,15 @@ func newJSONRepos(ranked []repoCount) []jsonRepo {
 	}
 
 	return repos
+}
+
+func newJSONWeekdays(bars []bar) []jsonWeekday {
+	weekdays := make([]jsonWeekday, 0, len(bars))
+	for i, b := range bars {
+		weekdays = append(weekdays, jsonWeekday{Weekday: time.Weekday(i).String(), Commits: b.count})
+	}
+
+	return weekdays
 }
 
 func printJSON(out io.Writer, r report) error {

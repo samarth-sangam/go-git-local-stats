@@ -424,3 +424,30 @@ func TestRunCustomHeatmap(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, cfg.Heatmap.Today, heatmap.Today, "-add keeps the heatmap")
 }
+
+func TestRunByWeekday(t *testing.T) {
+	configFile := isolate(t, globalEmailConfig)
+
+	dir := t.TempDir()
+	repo, err := git.PlainInit(dir, false)
+	assert.NoError(t, err)
+	wt, err := repo.Worktree()
+	assert.NoError(t, err)
+	sig := &object.Signature{Name: "me", Email: "global@example.com", When: time.Now()}
+	_, err = wt.Commit("one", &git.CommitOptions{Author: sig, Committer: sig, AllowEmptyCommits: true})
+	assert.NoError(t, err)
+	assert.NoError(t, config.Save(configFile, config.Config{Repositories: []string{dir}}))
+
+	for _, c := range []struct {
+		args []string
+		want bool
+	}{
+		{nil, false},
+		{[]string{"-by-weekday"}, true},
+	} {
+		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+		assert.Equal(t, run(c.args, out, errOut), 0, "%v", c.args)
+		assert.Equal(t, errOut.String(), "", "%v", c.args)
+		assert.Equal(t, strings.Contains(out.String(), "\nCommits by weekday:\n"), c.want, "%v", c.args)
+	}
+}
