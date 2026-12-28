@@ -2,8 +2,10 @@ package stat
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
 )
@@ -89,4 +91,52 @@ func TestStatsByWeekday(t *testing.T) {
 
 	// The heatmap is cut to one week, but the breakdown still covers them all.
 	assert.Contains(t, render(Options{ByWeekday: true, Width: 9}), "\nFri  1  #\n")
+}
+
+func TestHourBars(t *testing.T) {
+	bars := hourBars([24]int{0: 3, 9: 1, 23: 2})
+	assert.RequireEqual(t, len(bars), 24)
+	for hour, want := range map[int]bar{0: {"00:00", 3}, 1: {"01:00", 0}, 9: {"09:00", 1}, 23: {"23:00", 2}} {
+		assert.Equal(t, bars[hour], want)
+	}
+}
+
+func TestStatsByHour(t *testing.T) {
+	const target = "me@example.com"
+	dir, repo := initRepo(t)
+	commitAs(t, repo, target, fixedNow.AddDate(0, 0, -100)) // 12:00
+	commitAs(t, repo, target, fixedNow.Add(-3*time.Hour))   // 09:00
+	commitAs(t, repo, target, fixedNow)                     // 12:00
+
+	render := func(opts Options) string {
+		out := &bytes.Buffer{}
+		opts.Days = DefaultDays
+		assert.NoError(t, Stats([]string{target}, []string{dir}, fixedNow, opts, out))
+		return out.String()
+	}
+
+	var hours strings.Builder
+	hours.WriteString("\nCommits by hour:\n\n")
+	for hour := range 24 {
+		switch hour {
+		case 9:
+			hours.WriteString("09:00  1  ")
+			hours.WriteString(strings.Repeat("#", 20))
+			hours.WriteString("\n")
+		case 12:
+			hours.WriteString("12:00  2  ")
+			hours.WriteString(strings.Repeat("#", 40))
+			hours.WriteString("\n")
+		default:
+			fmt.Fprintf(&hours, "%02d:00  0\n", hour)
+		}
+	}
+
+	without := render(Options{})
+	assert.Equal(t, render(Options{ByHour: true}), without+hours.String())
+
+	weekdays := strings.TrimPrefix(render(Options{ByWeekday: true}), without)
+	repos := strings.TrimPrefix(render(Options{ByRepo: true}), without)
+	assert.Equal(t, render(Options{ByWeekday: true, ByHour: true, ByRepo: true}), without+weekdays+hours.String()+repos)
+	assert.Contains(t, render(Options{ByHour: true, Width: 11}), "\n12:00  2  #\n")
 }

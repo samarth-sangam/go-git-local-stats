@@ -25,6 +25,7 @@ commits by day. Repositories are added once and stored for later use.
 - Summarizes total commits, active days, streaks and your busiest day
 - Lists saved repositories and emails, marking repositories that cannot be read
 - Optionally breaks the total down by day of the week
+- Optionally breaks the total down by hour of the day
 - Optionally breaks the total down by repository
 - Optionally prints the stats as JSON for scripts
 - Prints plain text when piped or redirected, and respects `NO_COLOR`
@@ -206,7 +207,8 @@ date range above the heatmap, since short ranges may not show a month name.
 Each week is four characters wide, so 366 days needs a terminal up to 221
 columns wide, compared with up to 117 for the default. In a narrower terminal,
 only the latest weeks that fit are drawn, and a line above the heatmap says how
-many. The summary, `-by-repo` and `-json` still cover the whole period.
+many. The summary, `-by-weekday`, `-by-hour`, `-by-repo` and `-json` still cover
+the whole period.
 
 To see every week, scroll sideways: keep the colors and pipe to `less`:
 
@@ -250,6 +252,25 @@ These are totals for the displayed period, not averages. Unless the period is a
 whole number of weeks, some weekdays occur once more than others, which matters
 most for short periods such as `-days 10`.
 
+To also see what time of day you commit, pass `-by-hour`:
+
+```sh
+go run . -by-hour
+```
+
+It prints one row for each hour, from `00:00` to `23:00`. These three are from
+the middle of the list:
+
+```text
+11:00  4  ################################
+12:00  5  ########################################
+13:00  2  ################
+```
+
+`09:00` covers 09:00 to 09:59. Hours are in your computer's time zone, even for
+commits made in another one, and use the time each commit was first written, so
+rebasing does not change them.
+
 To also see how many commits came from each repository, pass `-by-repo`:
 
 ```sh
@@ -286,9 +307,11 @@ go run . -json | jq -r '.daily[] | [.date, .commits] | @csv'
 - `repositories` is only present with `-by-repo`, most commits first.
 - `weekdays` is only present with `-by-weekday`. It always has seven entries,
   Sunday first.
+- `hours` is only present with `-by-hour`. It always has 24 entries, from hour 0
+  to hour 23.
 
-`-json` works with `-days`, `-back`, `-email`, `-all-branches`, `-by-repo` and
-`-by-weekday`.
+`-json` works with `-days`, `-back`, `-email`, `-all-branches`, `-by-repo`,
+`-by-weekday` and `-by-hour`.
 Repositories that cannot be read are reported on stderr and left out of the
 counts, and the exit code is still 0.
 

@@ -145,6 +145,7 @@ func run(args []string, out, errOut io.Writer) int {
 		JSON:        opts.JSON,
 		Width:       terminal.Width(out),
 		ByWeekday:   opts.ByWeekday,
+		ByHour:      opts.ByHour,
 	}
 
 	if color.Enabled(opts.Color, out) {

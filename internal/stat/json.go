@@ -24,6 +24,11 @@ type jsonSummary struct {
 	BusiestDay    *dayCount `json:"busiest_day"`
 }
 
+type jsonHour struct {
+	Hour    int `json:"hour"`
+	Commits int `json:"commits"`
+}
+
 type jsonWeekday struct {
 	Weekday string `json:"weekday"`
 	Commits int    `json:"commits"`
@@ -35,6 +40,7 @@ type report struct {
 	Summary      jsonSummary   `json:"summary"`
 	Daily        []dayCount    `json:"daily"`
 	Weekdays     []jsonWeekday `json:"weekdays,omitzero"`
+	Hours        []jsonHour    `json:"hours,omitzero"`
 	Repositories []jsonRepo    `json:"repositories,omitzero"`
 }
 
@@ -90,6 +96,15 @@ func newJSONWeekdays(bars []bar) []jsonWeekday {
 	}
 
 	return weekdays
+}
+
+func newJSONHours(hourly [24]int) []jsonHour {
+	hours := make([]jsonHour, 0, len(hourly))
+	for hour, count := range hourly {
+		hours = append(hours, jsonHour{Hour: hour, Commits: count})
+	}
+
+	return hours
 }
 
 func printJSON(out io.Writer, r report) error {

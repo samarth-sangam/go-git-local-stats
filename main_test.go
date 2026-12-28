@@ -425,7 +425,7 @@ func TestRunCustomHeatmap(t *testing.T) {
 	assert.Equal(t, cfg.Heatmap.Today, heatmap.Today, "-add keeps the heatmap")
 }
 
-func TestRunByWeekday(t *testing.T) {
+func TestRunByTime(t *testing.T) {
 	configFile := isolate(t, globalEmailConfig)
 
 	dir := t.TempDir()
@@ -439,15 +439,18 @@ func TestRunByWeekday(t *testing.T) {
 	assert.NoError(t, config.Save(configFile, config.Config{Repositories: []string{dir}}))
 
 	for _, c := range []struct {
-		args []string
-		want bool
+		args            []string
+		weekdays, hours bool
 	}{
-		{nil, false},
-		{[]string{"-by-weekday"}, true},
+		{nil, false, false},
+		{[]string{"-by-weekday"}, true, false},
+		{[]string{"-by-hour"}, false, true},
+		{[]string{"-by-weekday", "-by-hour"}, true, true},
 	} {
 		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
 		assert.Equal(t, run(c.args, out, errOut), 0, "%v", c.args)
 		assert.Equal(t, errOut.String(), "", "%v", c.args)
-		assert.Equal(t, strings.Contains(out.String(), "\nCommits by weekday:\n"), c.want, "%v", c.args)
+		assert.Equal(t, strings.Contains(out.String(), "\nCommits by weekday:\n"), c.weekdays, "%v", c.args)
+		assert.Equal(t, strings.Contains(out.String(), "\nCommits by hour:\n"), c.hours, "%v", c.args)
 	}
 }

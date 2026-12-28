@@ -30,6 +30,15 @@ func weekdayBars(commits map[int]int, w window) []bar {
 	return bars
 }
 
+func hourBars(hourly [24]int) []bar {
+	bars := make([]bar, len(hourly))
+	for hour, count := range hourly {
+		bars[hour] = bar{label: fmt.Sprintf("%02d:00", hour), count: count}
+	}
+
+	return bars
+}
+
 func barLength(count, most, barWidth int) int {
 	if count == 0 {
 		return 0

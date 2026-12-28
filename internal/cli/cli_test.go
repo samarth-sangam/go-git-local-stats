@@ -346,3 +346,18 @@ func TestParseOptionsByWeekday(t *testing.T) {
 		assert.Equal(t, opts.ByWeekday, c.want, "%v", c.args)
 	}
 }
+
+func TestParseOptionsByHour(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want bool
+	}{
+		{nil, false},
+		{[]string{"-by-hour"}, true},
+		{[]string{"-by-hour", "-by-weekday", "-by-repo", "-json", "-back", "1"}, true},
+	} {
+		opts, err := ParseOptions(c.args, &bytes.Buffer{})
+		assert.NoError(t, err, "%v", c.args)
+		assert.Equal(t, opts.ByHour, c.want, "%v", c.args)
+	}
+}

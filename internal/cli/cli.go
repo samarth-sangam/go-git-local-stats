@@ -24,11 +24,12 @@ type Options struct {
 	Days            int
 	AllBranches     bool
 	List            bool
-	ByRepo          bool
 	JSON            bool
 	Color           string
 	NoCache         bool
 	ByWeekday       bool
+	ByHour          bool
+	ByRepo          bool
 }
 
 func (o Options) Validate() error {
@@ -107,11 +108,12 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	flags.IntVar(&opts.Days, "days", stat.DefaultDays, "number of days to show, counting today (1 to 366); cannot be combined with -back")
 	flags.BoolVar(&opts.AllBranches, "all-branches", false, "count commits on all local and remote-tracking branches, not just the checked-out one")
 	flags.BoolVar(&opts.List, "list", false, "list the saved repositories and the author emails counted by default")
-	flags.BoolVar(&opts.ByRepo, "by-repo", false, "also show the number of commits in each repository")
 	flags.BoolVar(&opts.JSON, "json", false, "print the stats as JSON instead of a heatmap")
 	flags.StringVar(&opts.Color, "color", color.Auto, "color `mode`: auto, always or never (auto colors only a terminal and respects NO_COLOR)")
 	flags.BoolVar(&opts.NoCache, "no-cache", false, "read every commit from Git, without reading or writing the commit cache")
 	flags.BoolVar(&opts.ByWeekday, "by-weekday", false, "also show the number of commits on each day of the week")
+	flags.BoolVar(&opts.ByHour, "by-hour", false, "also show the number of commits in each hour of the day")
+	flags.BoolVar(&opts.ByRepo, "by-repo", false, "also show the number of commits in each repository")
 	flags.Usage = func() {
 		fmt.Fprintf(errOut, "Usage: go-git-local-stats [options]\n\n")
 		flags.PrintDefaults()

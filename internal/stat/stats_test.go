@@ -265,7 +265,8 @@ func TestGetCommitsFromRepositoriesBy(t *testing.T) {
 	}
 
 	repos := []string{dir, t.TempDir(), dir}
-	got, counts := getCommitsFromRepositoriesBy([]string{"ME@example.com"}, repos, currentWindow, false, "")
+	total := getCommitsFromRepositoriesBy([]string{"ME@example.com"}, repos, currentWindow, false, "")
+	got, counts := total.daily, total.repos
 
 	want := make(map[int]int, DefaultDays)
 	for k := range DefaultDays {
@@ -374,7 +375,7 @@ func TestGetCommitsKeepsOldestDays(t *testing.T) {
 	dir, repo := initRepo(t)
 	commitAs(t, repo, target, fixedNow.AddDate(0, 0, -(DefaultDays-1)))
 
-	got, _ := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false, "")
+	got := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false, "").daily
 	assert.Equal(t, got[DefaultDays-1+calcOffset(fixedNow)], 1)
 }
 
@@ -394,7 +395,8 @@ func TestPartialHistoryIsCounted(t *testing.T) {
 	assert.Error(t, err)
 	assert.MapEqual(t, countByDay(commits), map[int]int{key: 1})
 
-	got, counts := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false, "")
+	total := getCommitsFromRepositoriesBy([]string{target}, []string{dir}, currentWindow, false, "")
+	got, counts := total.daily, total.repos
 	assert.Equal(t, got[key], 1)
 	assert.SliceEqual(t, counts, []int{1})
 }
@@ -414,7 +416,7 @@ func TestGetCommitsFromManyRepositories(t *testing.T) {
 		repos = append(repos, dir)
 	}
 
-	got, _ := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false, "")
+	got := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false, "").daily
 	assert.MapEqual(t, got, want)
 }
 
@@ -597,16 +599,17 @@ func TestSharedCommitsAreCountedOnce(t *testing.T) {
 	}
 
 	for _, repos := range [][]string{{dirA, dirB}, {dirB, dirA}} {
-		got, counts := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false, "")
+		total := getCommitsFromRepositoriesBy([]string{target}, repos, currentWindow, false, "")
+		got, counts := total.daily, total.repos
 		assert.MapEqual(t, got, want)
 		assert.SliceEqual(t, counts, []int{2, 1})
 	}
 }
 
-func countByDay(commits map[plumbing.Hash]int) map[int]int {
+func countByDay(commits map[plumbing.Hash]slot) map[int]int {
 	days := make(map[int]int)
-	for _, day := range commits {
-		days[day]++
+	for _, s := range commits {
+		days[s.day]++
 	}
 	return days
 }
@@ -771,7 +774,7 @@ func TestWorktreeBranchIsCounted(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, len(linked), 2, "worktree: base and feature")
 
-	commits, _ := getCommitsFromRepositoriesBy([]string{"me@example.com"}, []string{dir, worktree}, currentWindow, false, "")
+	commits := getCommitsFromRepositoriesBy([]string{"me@example.com"}, []string{dir, worktree}, currentWindow, false, "").daily
 	total := 0
 	for _, count := range commits {
 		total += count
@@ -792,4 +795,43 @@ func TestMissingParentDoesNotHideSiblings(t *testing.T) {
 	commits, err := populateCommits(map[string]struct{}{"me@example.com": {}}, dir, currentWindow, false, memoryCache(t))
 	assert.ErrorIs(t, err, plumbing.ErrObjectNotFound)
 	assert.Equal(t, len(commits), 3, "merge, good and base")
+}
+
+func TestHourlyTotals(t *testing.T) {
+	const target = "me@example.com"
+
+	for _, c := range []struct {
+		name string
+		zone string
+		when []time.Time
+		want map[int]int
+	}{
+		{"UTC", "UTC", []time.Time{fixedNow, fixedNow.Add(-time.Hour), fixedNow.AddDate(0, 0, -1)}, map[int]int{11: 1, 12: 2}},
+		{"half-hour zone", "Asia/Kolkata", []time.Time{time.Date(2026, 12, 18, 20, 45, 0, 0, time.UTC)}, map[int]int{2: 1}},
+		// 01:00 to 02:00 happens twice on 2026-11-01 in New York.
+		{"clocks go back", "America/New_York", []time.Time{
+			time.Date(2026, 11, 1, 5, 30, 0, 0, time.UTC),
+			time.Date(2026, 11, 1, 6, 30, 0, 0, time.UTC),
+		}, map[int]int{1: 2}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dirA, repoA := initRepo(t)
+			dirB, repoB := initRepo(t)
+			// The same commits are in both, so each counts once. They were rebased
+			// three hours later, which must not change the hour.
+			for _, when := range c.when {
+				commitWithDates(t, repoA, target, when, when.Add(3*time.Hour))
+				commitWithDates(t, repoB, target, when, when.Add(3*time.Hour))
+			}
+
+			w := newWindow(fixedNow.In(mustLoadLocation(t, c.zone)), 0, DefaultDays)
+			total := getCommitsFromRepositoriesBy([]string{target}, []string{dirA, dirB}, w, false, "")
+
+			var want [24]int
+			for hour, count := range c.want {
+				want[hour] = count
+			}
+			assert.Equal(t, total.hourly, want)
+		})
+	}
 }

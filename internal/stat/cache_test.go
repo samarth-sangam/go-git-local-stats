@@ -32,13 +32,13 @@ func TestSecondRunReadsFromCache(t *testing.T) {
 	tip := commitWithParents(t, repo, "tip", base)
 	emails, repos := []string{"me@example.com"}, []string{dir}
 
-	_, counts := getCommitsFromRepositoriesBy(emails, repos, currentWindow, false, cacheDir)
+	counts := getCommitsFromRepositoriesBy(emails, repos, currentWindow, false, cacheDir).repos
 	assert.SliceEqual(t, counts, []int{2})
 
 	removeObject(t, dir, base)
 	removeObject(t, dir, tip)
 
-	_, counts = getCommitsFromRepositoriesBy(emails, repos, currentWindow, false, cacheDir)
+	counts = getCommitsFromRepositoriesBy(emails, repos, currentWindow, false, cacheDir).repos
 	assert.SliceEqual(t, counts, []int{2})
 	assert.Equal(t, logs.String(), "")
 }
@@ -54,8 +54,9 @@ func TestCacheNeverChangesCounts(t *testing.T) {
 	check := func(name, email string, days, back int, allBranches bool, want int) {
 		t.Helper()
 		w := newWindow(fixedNow, back, days)
-		cached, counts := getCommitsFromRepositoriesBy([]string{email}, []string{dir}, w, allBranches, cacheDir)
-		plain, _ := getCommitsFromRepositoriesBy([]string{email}, []string{dir}, w, allBranches, "")
+		total := getCommitsFromRepositoriesBy([]string{email}, []string{dir}, w, allBranches, cacheDir)
+		cached, counts := total.daily, total.repos
+		plain := getCommitsFromRepositoriesBy([]string{email}, []string{dir}, w, allBranches, "").daily
 		assert.MapEqual(t, cached, plain, "%s", name)
 		assert.SliceEqual(t, counts, []int{want}, "%s", name)
 	}
@@ -92,7 +93,7 @@ func TestCacheProblemsAreOnlyWarnings(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "file")
 		assert.NoError(t, os.WriteFile(file, nil, 0o600))
 
-		_, counts := getCommitsFromRepositoriesBy([]string{"me@example.com"}, []string{dir}, currentWindow, false, filepath.Join(file, "cache"))
+		counts := getCommitsFromRepositoriesBy([]string{"me@example.com"}, []string{dir}, currentWindow, false, filepath.Join(file, "cache")).repos
 		assert.SliceEqual(t, counts, []int{1})
 		assert.Contains(t, logs.String(), "Could not use the commit cache for "+dir)
 	})
@@ -102,7 +103,7 @@ func TestCacheProblemsAreOnlyWarnings(t *testing.T) {
 		dir, cacheDir := setup(t), t.TempDir()
 		stats := func() {
 			t.Helper()
-			_, counts := getCommitsFromRepositoriesBy([]string{"me@example.com"}, []string{dir}, currentWindow, false, cacheDir)
+			counts := getCommitsFromRepositoriesBy([]string{"me@example.com"}, []string{dir}, currentWindow, false, cacheDir).repos
 			assert.SliceEqual(t, counts, []int{1})
 		}
 		stats()

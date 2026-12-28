@@ -35,15 +35,26 @@ var errEmptyRepo = errors.New("repo is empty")
 type Options struct {
 	Back, Days  int
 	AllBranches bool
-	ByRepo      bool
 	JSON        bool
 	Palette     *color.Palette
 	Width       int
 	CacheDir    string
 	ByWeekday   bool
+	ByHour      bool
+	ByRepo      bool
 }
 
 type column [7]int
+
+type slot struct {
+	day, hour int
+}
+
+type totals struct {
+	daily  map[int]int
+	hourly [24]int
+	repos  []int
+}
 
 type window struct {
 	end     time.Time
@@ -52,7 +63,7 @@ type window struct {
 }
 
 type repoResult struct {
-	commits  map[plumbing.Hash]int
+	commits  map[plumbing.Hash]slot
 	err      error
 	cacheErr error
 }
@@ -198,7 +209,7 @@ func walk(repo *git.Repository, cache *commitcache.Cache, tips []plumbing.Hash, 
 	return firstErr
 }
 
-func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window, allBranches bool, cache *commitcache.Cache) (map[plumbing.Hash]int, error) {
+func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w window, allBranches bool, cache *commitcache.Cache) (map[plumbing.Hash]slot, error) {
 	repo, err := gitrepo.Open(repoPath)
 	if err != nil {
 		return nil, err
@@ -210,7 +221,7 @@ func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w 
 		return nil, err
 	}
 
-	commits := make(map[plumbing.Hash]int)
+	commits := make(map[plumbing.Hash]slot)
 	since := getBeginningOfDay(w.end).AddDate(0, 0, -(w.oldestDay() + 7))
 	offset := calcOffset(w.end)
 	endDay := getBeginningOfDay(w.end)
@@ -224,8 +235,8 @@ func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w 
 			return
 		}
 
-		authored := time.Unix(c.Author, 0)
-		if !w.current && getBeginningOfDay(authored.In(w.end.Location())).After(endDay) {
+		authored := time.Unix(c.Author, 0).In(w.end.Location())
+		if !w.current && getBeginningOfDay(authored).After(endDay) {
 			return
 		}
 
@@ -234,7 +245,7 @@ func populateCommits(lowercaseEmailsSet map[string]struct{}, repoPath string, w 
 			return
 		}
 
-		commits[hash] = daysAgo + offset
+		commits[hash] = slot{day: daysAgo + offset, hour: authored.Hour()}
 	})
 
 	return commits, err
@@ -248,21 +259,22 @@ func initialCommitMap(daysInMap int) map[int]int {
 	return commits
 }
 
-func mergeCommits(total map[int]int, seen map[plumbing.Hash]struct{}, repo map[plumbing.Hash]int) int {
+func mergeCommits(total *totals, seen map[plumbing.Hash]struct{}, repo map[plumbing.Hash]slot) int {
 	added := 0
-	for hash, day := range repo {
+	for hash, s := range repo {
 		if _, ok := seen[hash]; ok {
 			continue
 		}
 		seen[hash] = struct{}{}
-		total[day]++
+		total.daily[s.day]++
+		total.hourly[s.hour]++
 		added++
 	}
 
 	return added
 }
 
-func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, allBranches bool, cacheDir string) (map[int]int, []int) {
+func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, allBranches bool, cacheDir string) totals {
 	lowercaseEmailsSet := make(map[string]struct{}, len(emails))
 	for _, email := range emails {
 		lowercaseEmailsSet[strings.ToLower(email)] = struct{}{}
@@ -282,9 +294,8 @@ func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, all
 	}
 	_ = group.Wait()
 
-	commits := initialCommitMap(w.oldestDay())
+	total := totals{daily: initialCommitMap(w.oldestDay()), repos: make([]int, len(repos))}
 	seen := make(map[plumbing.Hash]struct{})
-	counts := make([]int, len(repos))
 
 	for i, result := range results {
 		if result.cacheErr != nil {
@@ -296,10 +307,10 @@ func getCommitsFromRepositoriesBy(emails []string, repos []string, w window, all
 		case result.err != nil:
 			slog.Warn("Could not access repo "+repos[i], "error", result.err)
 		}
-		counts[i] = mergeCommits(commits, seen, result.commits)
+		total.repos[i] = mergeCommits(&total, seen, result.commits)
 	}
 
-	return commits, counts
+	return total
 }
 
 func buildCols(commits map[int]int) map[int]column {
@@ -412,13 +423,18 @@ func printCommitStats(out io.Writer, commits map[int]int, w window, opts Options
 
 func Stats(emails []string, repos []string, now time.Time, opts Options, out io.Writer) error {
 	w := newWindow(now, opts.Back, opts.Days)
-	commits, counts := getCommitsFromRepositoriesBy(emails, repos, w, opts.AllBranches, opts.CacheDir)
+	total := getCommitsFromRepositoriesBy(emails, repos, w, opts.AllBranches, opts.CacheDir)
+	commits := total.daily
 	s := summarize(commits, w)
-	r := rankRepos(repos, counts)
+	r := rankRepos(repos, total.repos)
 	if opts.JSON {
 		rep := newReport(commits, s, w)
 		if opts.ByRepo {
 			rep.Repositories = newJSONRepos(r)
+		}
+
+		if opts.ByHour {
+			rep.Hours = newJSONHours(total.hourly)
 		}
 
 		if opts.ByWeekday {
@@ -432,6 +448,10 @@ func Stats(emails []string, repos []string, now time.Time, opts Options, out io.
 
 	if opts.ByWeekday {
 		printBars(out, "weekday", weekdayBars(commits, w), opts.Width)
+	}
+
+	if opts.ByHour {
+		printBars(out, "hour", hourBars(total.hourly), opts.Width)
 	}
 
 	if opts.ByRepo {
