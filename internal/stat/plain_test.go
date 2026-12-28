@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
+	"github.com/samarth-sangam/go-git-local-stats/internal/color"
 )
 
 var ansi = regexp.MustCompile(`\x1b\[[0-9;]*m`)
@@ -19,14 +20,14 @@ func TestPlainOutputIsColoredOutputWithoutEscapes(t *testing.T) {
 		}
 	}
 
-	render := func(color bool) string {
+	render := func(palette *color.Palette) string {
 		out := &bytes.Buffer{}
-		opts := Options{Days: DefaultDays, Color: color}
+		opts := Options{Days: DefaultDays, Palette: palette}
 		assert.NoError(t, Stats([]string{target}, []string{dir}, fixedNow, opts, out))
 		return out.String()
 	}
 
-	colored, plain := render(true), render(false)
+	colored, plain := render(defaultPalette(t)), render(nil)
 	assert.True(t, ansi.MatchString(colored), "colored output has no escapes")
 	assert.Equal(t, plain, ansi.ReplaceAllString(colored, ""))
 }
@@ -35,7 +36,7 @@ func TestPrintCellPlain(t *testing.T) {
 	for val, want := range map[int]string{0: "  - ", 7: "  7 ", 10: " 10 ", 100: "100 "} {
 		for _, today := range []bool{false, true} {
 			out := &bytes.Buffer{}
-			printCell(out, val, today, false)
+			printCell(out, val, today, nil)
 			assert.Equal(t, out.String(), want, "val %d, today %t", val, today)
 		}
 	}

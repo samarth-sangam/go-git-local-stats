@@ -143,8 +143,15 @@ func run(args []string, out, errOut io.Writer) int {
 		AllBranches: opts.AllBranches,
 		ByRepo:      opts.ByRepo,
 		JSON:        opts.JSON,
-		Color:       color.Enabled(opts.Color, out),
 		Width:       terminal.Width(out),
+	}
+
+	if color.Enabled(opts.Color, out) {
+		statOpts.Palette, err = cfg.Heatmap.Palette()
+		if err != nil {
+			fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)
+			return 1
+		}
 	}
 
 	if !opts.NoCache {

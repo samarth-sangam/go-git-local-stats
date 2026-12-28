@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/samarth-sangam/go-git-local-stats/internal/color"
 )
 
 const (
@@ -72,6 +74,7 @@ type Config struct {
 	Repositories []string `json:"repositories"`
 	Exclude      []string `json:"exclude"`
 	Emails       []string `json:"emails"`
+	Heatmap      Heatmap  `json:"heatmap,omitzero"`
 }
 
 func (c Config) validateExclude() error {
@@ -84,6 +87,15 @@ func (c Config) validateExclude() error {
 		}
 	}
 	return nil
+}
+
+type Heatmap struct {
+	Levels []color.Level `json:"levels,omitzero"`
+	Today  string        `json:"today,omitzero"`
+}
+
+func (h Heatmap) Palette() (*color.Palette, error) {
+	return color.NewPalette(h.Levels, h.Today)
 }
 
 func validateEmail(email string) error {
@@ -262,6 +274,11 @@ func decode(data []byte) (Config, error) {
 			return Config{}, err
 		}
 	}
+
+	if _, err := cfg.Heatmap.Palette(); err != nil {
+		return Config{}, err
+	}
+
 	return cfg, nil
 }
 

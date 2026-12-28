@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/samarth-sangam/go-git-local-stats/internal/color"
 	"github.com/samarth-sangam/go-git-local-stats/internal/commitcache"
 	"github.com/samarth-sangam/go-git-local-stats/internal/gitrepo"
 	"golang.org/x/sync/errgroup"
@@ -36,7 +37,7 @@ type Options struct {
 	AllBranches bool
 	ByRepo      bool
 	JSON        bool
-	Color       bool
+	Palette     *color.Palette
 	Width       int
 	CacheDir    string
 }
@@ -361,29 +362,15 @@ func cellText(val int) string {
 	return fmt.Sprintf("  %d ", val)
 }
 
-func cellEscape(val int, today bool) string {
-	switch {
-	case today:
-		return "\033[1;37;45m"
-	case val >= 10:
-		return "\033[1;30;42m"
-	case val >= 5:
-		return "\033[1;30;43m"
-	case val > 0:
-		return "\033[1;30;47m"
-	}
-	return "\033[0;37;30m"
-}
-
-func printCell(out io.Writer, val int, today, color bool) {
+func printCell(out io.Writer, val int, today bool, palette *color.Palette) {
 	text := cellText(val)
-	if color {
-		text = cellEscape(val, today) + text + "\033[0m"
+	if palette != nil {
+		text = palette.Escape(val, today) + text + "\033[0m"
 	}
 	fmt.Fprint(out, text)
 }
 
-func printCells(out io.Writer, columns map[int]column, w window, color bool) {
+func printCells(out io.Writer, columns map[int]column, w window, palette *color.Palette) {
 	printMonths(out, w)
 	offset := calcOffset(w.end)
 	last := w.columns() - 1
@@ -395,14 +382,14 @@ func printCells(out io.Writer, columns map[int]column, w window, color bool) {
 
 			if col, ok := columns[i]; ok {
 				if i == 0 && j == offset {
-					printCell(out, col[j], w.current, color)
+					printCell(out, col[j], w.current, palette)
 					continue
 				}
 
-				printCell(out, col[j], false, color)
+				printCell(out, col[j], false, palette)
 				continue
 			}
-			printCell(out, 0, false, color)
+			printCell(out, 0, false, palette)
 		}
 		fmt.Fprintln(out, "")
 	}
@@ -419,7 +406,7 @@ func printCommitStats(out io.Writer, commits map[int]int, w window, opts Options
 	if view.columns() < w.columns() {
 		fmt.Fprintf(out, "Showing the latest %d of %d weeks (all need %d columns)\n", view.columns(), w.columns(), w.width())
 	}
-	printCells(out, cols, view, opts.Color)
+	printCells(out, cols, view, opts.Palette)
 }
 
 func Stats(emails []string, repos []string, now time.Time, opts Options, out io.Writer) error {

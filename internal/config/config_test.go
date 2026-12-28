@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
+	"github.com/samarth-sangam/go-git-local-stats/internal/color"
 )
 
 func writeFile(t *testing.T, content string) string {
@@ -135,6 +136,11 @@ func TestLoadRejectsInvalidJSON(t *testing.T) {
 		"exclude path":      `{"exclude": ["src/build"]}`,
 		"exclude backslash": `{"exclude": ["src\\build"]}`,
 		"exclude dot dot":   `{"exclude": [".."]}`,
+		"heatmap no levels": `{"heatmap": {"levels": []}}`,
+		"heatmap from 2":    `{"heatmap": {"levels": [{"from": 2, "color": "red"}]}}`,
+		"heatmap color":     `{"heatmap": {"levels": [{"from": 1, "color": "purple"}]}}`,
+		"heatmap number":    `{"heatmap": {"levels": [{"from": 1, "color": 22}]}}`,
+		"heatmap today":     `{"heatmap": {"today": "256"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			filePath := writeFile(t, content)
@@ -339,4 +345,45 @@ func TestConfigRemoveEmail(t *testing.T) {
 		assert.NoError(t, Save(filePath, cfg))
 		assert.Contains(t, readFile(t, filePath), "\"emails\": [\n    \"b@x.com\"\n  ]")
 	})
+}
+
+func TestLoadHeatmapDefaults(t *testing.T) {
+	want, err := color.NewPalette(nil, "")
+	assert.NoError(t, err)
+
+	for _, content := range []string{
+		`{"repositories": []}`,
+		`{"heatmap": null}`,
+		`{"heatmap": {}}`,
+		`{"heatmap": {"levels": null}}`,
+	} {
+		cfg, err := Load(writeFile(t, content))
+		assert.NoError(t, err, "%s", content)
+		got, err := cfg.Heatmap.Palette()
+		assert.NoError(t, err, "%s", content)
+		for _, val := range []int{0, 1, 5, 10} {
+			assert.Equal(t, got.Escape(val, false), want.Escape(val, false), "%s, val %d", content, val)
+		}
+		assert.Equal(t, got.Escape(1, true), want.Escape(1, true), "%s, today", content)
+	}
+}
+
+func TestLoadHeatmapTodayKeepsDefaultLevels(t *testing.T) {
+	cfg, err := Load(writeFile(t, `{"heatmap": {"today": "blue"}}`))
+	assert.NoError(t, err)
+	palette, err := cfg.Heatmap.Palette()
+	assert.NoError(t, err)
+	assert.Equal(t, palette.Escape(5, false), "\033[1;30;43m")
+	assert.Equal(t, palette.Escape(5, true), "\033[1;37;44m")
+}
+
+func TestHeatmapSurvivesSaveAndLoad(t *testing.T) {
+	filePath := filepath.Join(t.TempDir(), "config")
+	want := Heatmap{Levels: []color.Level{{From: 1, Color: "22"}, {From: 3, Color: "Green"}}, Today: "red"}
+	assert.NoError(t, Save(filePath, Config{Heatmap: want}))
+
+	got, err := Load(filePath)
+	assert.NoError(t, err)
+	assert.SliceEqual(t, got.Heatmap.Levels, want.Levels)
+	assert.Equal(t, got.Heatmap.Today, want.Today)
 }
