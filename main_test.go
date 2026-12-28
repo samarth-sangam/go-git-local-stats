@@ -406,3 +406,21 @@ func TestRunCache(t *testing.T) {
 	assert.NoError(t, commitcache.Remove(dir, repos[1]))
 	assert.Equal(t, len(cacheFiles(t)), 0, "the kept repository's file was left")
 }
+
+func TestRunCustomHeatmap(t *testing.T) {
+	configFile := isolate(t, globalEmailConfig)
+	heatmap := config.Heatmap{Today: "22"}
+	assert.NoError(t, config.Save(configFile, config.Config{Heatmap: heatmap}))
+
+	for mode, want := range map[string]bool{"always": true, "never": false} {
+		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+		assert.Equal(t, run([]string{"-color", mode}, out, errOut), 0, "%s", mode)
+		assert.Equal(t, errOut.String(), "", "%s", mode)
+		assert.Equal(t, strings.Contains(out.String(), "\033[1;37;48;5;22m"), want, "%s", mode)
+	}
+
+	assert.Equal(t, run([]string{"-add", t.TempDir()}, io.Discard, io.Discard), 0)
+	cfg, err := config.Load(configFile)
+	assert.NoError(t, err)
+	assert.Equal(t, cfg.Heatmap.Today, heatmap.Today, "-add keeps the heatmap")
+}
