@@ -35,12 +35,13 @@ var errEmptyRepo = errors.New("repo is empty")
 type Options struct {
 	Back, Days  int
 	AllBranches bool
-	ByRepo      bool
 	JSON        bool
 	Palette     *color.Palette
 	Width       int
 	CacheDir    string
 	ByWeekday   bool
+	ByHour      bool
+	ByRepo      bool
 }
 
 type column [7]int
@@ -432,6 +433,10 @@ func Stats(emails []string, repos []string, now time.Time, opts Options, out io.
 			rep.Repositories = newJSONRepos(r)
 		}
 
+		if opts.ByHour {
+			rep.Hours = newJSONHours(total.hourly)
+		}
+
 		if opts.ByWeekday {
 			rep.Weekdays = newJSONWeekdays(weekdayBars(commits, w))
 		}
@@ -443,6 +448,10 @@ func Stats(emails []string, repos []string, now time.Time, opts Options, out io.
 
 	if opts.ByWeekday {
 		printBars(out, "weekday", weekdayBars(commits, w), opts.Width)
+	}
+
+	if opts.ByHour {
+		printBars(out, "hour", hourBars(total.hourly), opts.Width)
 	}
 
 	if opts.ByRepo {
