@@ -29,6 +29,7 @@ commits by day. Repositories are added once and stored for later use.
 - Prints plain text when piped or redirected, and respects `NO_COLOR`
 - Fits the heatmap to the width of your terminal
 - Caches commits so large repositories load quickly after the first run
+- Lets you choose the heatmap colors and commit levels
 
 ## Requirements
 
@@ -281,7 +282,8 @@ else's commits.
 
 ## Heatmap colors
 
-Cells are colored according to the number of matching commits:
+Cells are colored according to the number of matching commits. These are the
+defaults; to change them, see [Heatmap settings](#heatmap-settings):
 
 | Commits | Display | Color |
 | --- | --- | --- |
@@ -349,6 +351,42 @@ Repositories that are already saved are not removed when you add a name here.
 optional; files without it work as before. Entries are stored in lowercase,
 duplicates are removed, and each must be one address with no spaces, for
 example `name@example.com`.
+
+### Heatmap settings
+
+To change the heatmap colors or the commit counts they start at, add a
+`heatmap` key:
+
+```json
+{
+  "repositories": [
+    "/Users/you/git/project-a"
+  ],
+  "heatmap": {
+    "levels": [
+      { "from": 1, "color": "22" },
+      { "from": 5, "color": "28" },
+      { "from": 10, "color": "34" }
+    ],
+    "today": "magenta"
+  }
+}
+```
+
+`levels` replaces all the default levels. Each level applies from its `from`
+count up to the next level, and the last one has no upper limit. You can have
+any number of levels, but the first must be from 1 and each `from` must be
+higher than the one before. `today` is the color of today's cell. Both keys are
+optional, and the defaults are used for any you leave out.
+
+A color is one of `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`
+or `white`, or a number from `"0"` to `"255"` in the 256-color terminal palette.
+Numbers need quotes, and those above 15 need a terminal with 256 colors. The
+names follow your terminal theme, so `white` often looks light gray. The text
+color is chosen to stay readable.
+
+Versions without this setting report `heatmap` as an unknown key, so remove it
+before going back to an older version.
 
 ## Cache
 
