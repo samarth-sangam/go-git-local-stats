@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,4 +142,21 @@ func TestStatsJSONReportsWriteError(t *testing.T) {
 	want := errors.New("disk full")
 	err := Stats(nil, nil, fixedNow, Options{Days: 1, JSON: true}, failingWriter{want})
 	assert.ErrorIs(t, err, want)
+}
+
+func TestStatsJSONByWeekday(t *testing.T) {
+	dir, repo := initRepo(t)
+	commitAs(t, repo, jsonTarget, fixedNow)                   // Sunday
+	commitAs(t, repo, jsonTarget, fixedNow.AddDate(0, 0, -1)) // Saturday
+
+	_, r := statsJSON(t, []string{dir}, fixedNow, Options{Days: DefaultDays, ByWeekday: true})
+	assert.SliceEqual(t, r.Weekdays, []jsonWeekday{
+		{"Sunday", 1}, {"Monday", 0}, {"Tuesday", 0}, {"Wednesday", 0}, {"Thursday", 0}, {"Friday", 0}, {"Saturday", 1},
+	})
+
+	_, r = statsJSON(t, nil, fixedNow, Options{Days: 1, ByWeekday: true})
+	assert.Equal(t, len(r.Weekdays), 7, "weekdays without commits")
+
+	got, _ := statsJSON(t, []string{dir}, fixedNow, Options{Days: DefaultDays})
+	assert.True(t, !strings.Contains(got, "weekdays"), "weekdays without the flag")
 }

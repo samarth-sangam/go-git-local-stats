@@ -40,6 +40,7 @@ type Options struct {
 	Palette     *color.Palette
 	Width       int
 	CacheDir    string
+	ByWeekday   bool
 }
 
 type column [7]int
@@ -419,11 +420,20 @@ func Stats(emails []string, repos []string, now time.Time, opts Options, out io.
 		if opts.ByRepo {
 			rep.Repositories = newJSONRepos(r)
 		}
+
+		if opts.ByWeekday {
+			rep.Weekdays = newJSONWeekdays(weekdayBars(commits, w))
+		}
 		return printJSON(out, rep)
 	}
 
 	printCommitStats(out, commits, w, opts)
 	printSummary(out, s, w)
+
+	if opts.ByWeekday {
+		printBars(out, "weekday", weekdayBars(commits, w), opts.Width)
+	}
+
 	if opts.ByRepo {
 		printByRepo(out, r)
 	}
