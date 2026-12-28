@@ -11,6 +11,7 @@ import (
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
 	"github.com/samarth-sangam/go-git-local-stats/internal/color"
 	"github.com/samarth-sangam/go-git-local-stats/internal/stat"
+	"github.com/samarth-sangam/go-git-local-stats/internal/testenv"
 )
 
 func TestParseOptions(t *testing.T) {
@@ -22,7 +23,7 @@ func TestParseOptions(t *testing.T) {
 
 func TestExpandHomePath(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 
 	got, err := expandHomePath("~/git")
 	assert.NoError(t, err)
@@ -80,7 +81,7 @@ func TestParseOptionsBack(t *testing.T) {
 
 func TestParseOptionsRemove(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 
 	opts, err := ParseOptions([]string{"-remove", "~/git"}, &bytes.Buffer{})
 	assert.NoError(t, err)
