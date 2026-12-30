@@ -6,11 +6,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
 	"github.com/samarth-sangam/go-git-local-stats/internal/color"
+	"github.com/samarth-sangam/go-git-local-stats/internal/testenv"
 )
 
 func writeFile(t *testing.T, content string) string {
@@ -70,7 +72,9 @@ func TestLoadCreatesDefaults(t *testing.T) {
 
 			info, err := os.Stat(filePath)
 			assert.NoError(t, err)
-			assert.Equal(t, info.Mode().Perm(), fs.FileMode(0600), "permissions")
+			if runtime.GOOS != "windows" {
+				assert.Equal(t, info.Mode().Perm(), fs.FileMode(0600), "permissions")
+			}
 			assert.True(t, strings.HasPrefix(readFile(t, filePath), "{"), "file should be JSON")
 		})
 	}
@@ -153,17 +157,17 @@ func TestLoadRejectsInvalidJSON(t *testing.T) {
 }
 
 func TestGetDefaultFile(t *testing.T) {
-	t.Run("uses HOME", func(t *testing.T) {
+	t.Run("uses the home folder", func(t *testing.T) {
 		tempHome := t.TempDir()
-		t.Setenv("HOME", tempHome)
+		testenv.SetHome(t, tempHome)
 
 		got, err := GetDefaultFile()
 		assert.NoError(t, err)
 		assert.Equal(t, got, filepath.Join(tempHome, defaultConfigFileName))
 	})
 
-	t.Run("HOME unset", func(t *testing.T) {
-		t.Setenv("HOME", "")
+	t.Run("home folder unknown", func(t *testing.T) {
+		testenv.SetHome(t, "")
 
 		_, err := GetDefaultFile()
 		assert.ErrorIs(t, err, DirCannotBeAccessed)
@@ -172,8 +176,8 @@ func TestGetDefaultFile(t *testing.T) {
 
 func TestFileErrors(t *testing.T) {
 	t.Run("Load without permission", func(t *testing.T) {
-		if os.Geteuid() == 0 {
-			t.Skip("root ignores file permissions")
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("file permissions are not enforced here")
 		}
 		filePath := writeFile(t, "")
 		assert.NoError(t, os.Chmod(filePath, 0))

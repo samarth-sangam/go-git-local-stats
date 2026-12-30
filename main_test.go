@@ -18,19 +18,19 @@ import (
 	"github.com/samarth-sangam/go-git-local-stats/internal/commitcache"
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
 	"github.com/samarth-sangam/go-git-local-stats/internal/gitconfig"
+	"github.com/samarth-sangam/go-git-local-stats/internal/testenv"
 )
 
-// isolate gives the test its own HOME and global git config. It returns
-// the path of the tool's config file inside that HOME.
+// isolate gives the test its own home folder and global git config. It returns
+// the path of the tool's config file inside that folder.
 func isolate(t *testing.T, globalConfig string) string {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 
 	gitConfig := filepath.Join(t.TempDir(), "gitconfig")
 	assert.NoError(t, os.WriteFile(gitConfig, []byte(globalConfig), 0600))
 	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Chdir(t.TempDir())
 
 	return filepath.Join(home, ".go-git-local-stats")
@@ -62,23 +62,23 @@ func TestRunReportsUnexpectedArguments(t *testing.T) {
 
 func TestRunRemove(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	testenv.SetHome(t, home)
+	work, api, other := testenv.Abs(t, "/git/work"), testenv.Abs(t, "/git/work/api"), testenv.Abs(t, "/git/other")
 	saved := filepath.Join(home, ".go-git-local-stats")
-	assert.NoError(t, os.WriteFile(saved, []byte("/git/work/api\n/git/other"), 0600))
+	assert.NoError(t, os.WriteFile(saved, []byte(api+"\n"+other), 0600))
 
 	out := &bytes.Buffer{}
 	errOut := &bytes.Buffer{}
 
-	code := run([]string{"-remove", "/git/work"}, out, errOut)
+	code := run([]string{"-remove", work}, out, errOut)
 	assert.Equal(t, code, 1)
-	assert.Contains(t, errOut.String(), "No saved repository matches (/git/work): 1 saved beneath it, use -remove-recursive to remove\n")
+	assert.Contains(t, errOut.String(), "No saved repository matches ("+work+"): 1 saved beneath it, use -remove-recursive to remove\n")
 
-	code = run([]string{"-remove-recursive", "/git/work"}, out, errOut)
+	code = run([]string{"-remove-recursive", work}, out, errOut)
 	assert.Equal(t, code, 0)
-	assert.Contains(t, out.String(), "/git/work/api")
+	assert.Contains(t, out.String(), api)
 
-	code = run([]string{"-remove", "/git/other"}, out, errOut)
+	code = run([]string{"-remove", other}, out, errOut)
 	assert.Equal(t, code, 0)
 }
 
@@ -336,7 +336,7 @@ func TestRunJSON(t *testing.T) {
 	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
 	assert.Equal(t, run([]string{"-json"}, out, errOut), 0)
 	assert.Equal(t, errOut.String(), "")
-	assert.Contains(t, logs.String(), missing)
+	assert.Contains(t, logs.String(), testenv.LogText(missing))
 
 	var got struct {
 		Summary struct{ Commits int }

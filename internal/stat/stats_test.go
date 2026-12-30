@@ -16,6 +16,7 @@ import (
 	"github.com/go-git/go-git/v6/plumbing/object"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
+	"github.com/samarth-sangam/go-git-local-stats/internal/testenv"
 )
 
 // fixedNow is a Sunday.
@@ -438,11 +439,11 @@ func TestWarningsFollowRepoOrder(t *testing.T) {
 		if i%2 == 0 {
 			dir, _ := initRepo(t)
 			repos = append(repos, dir)
-			want = append(want, "Repo is empty "+dir)
+			want = append(want, "Repo is empty "+testenv.LogText(dir))
 		} else {
 			dir := t.TempDir()
 			repos = append(repos, dir)
-			want = append(want, "Could not access repo "+dir)
+			want = append(want, "Could not access repo "+testenv.LogText(dir))
 		}
 	}
 

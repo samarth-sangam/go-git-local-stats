@@ -9,6 +9,7 @@ import (
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
+	"github.com/samarth-sangam/go-git-local-stats/internal/testenv"
 )
 
 func savedEmails(t *testing.T, file string) []string {
@@ -18,11 +19,11 @@ func savedEmails(t *testing.T, file string) []string {
 	return cfg.Emails
 }
 
-// setup points HOME at a temp dir and, if cfg is given, writes it as the
+// setup points the home folder at a temp dir and, if cfg is given, writes it as the
 // saved config. It returns the config file's path.
 func setup(t *testing.T, cfg *config.Config) string {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	file, err := config.GetDefaultFile()
 	assert.NoError(t, err)
 	if cfg != nil {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
 	"github.com/samarth-sangam/go-git-local-stats/internal/commitcache"
+	"github.com/samarth-sangam/go-git-local-stats/internal/testenv"
 )
 
 func memoryCache(t *testing.T) *commitcache.Cache {
@@ -95,7 +96,7 @@ func TestCacheProblemsAreOnlyWarnings(t *testing.T) {
 
 		counts := getCommitsFromRepositoriesBy([]string{"me@example.com"}, []string{dir}, currentWindow, false, filepath.Join(file, "cache")).repos
 		assert.SliceEqual(t, counts, []int{1})
-		assert.Contains(t, logs.String(), "Could not use the commit cache for "+dir)
+		assert.Contains(t, logs.String(), "Could not use the commit cache for "+testenv.LogText(dir))
 	})
 
 	t.Run("damaged file is replaced", func(t *testing.T) {
@@ -113,7 +114,7 @@ func TestCacheProblemsAreOnlyWarnings(t *testing.T) {
 		assert.NoError(t, os.WriteFile(files[0], []byte("damaged"), 0o600))
 
 		stats()
-		assert.Contains(t, logs.String(), "Could not use the commit cache for "+dir)
+		assert.Contains(t, logs.String(), "Could not use the commit cache for "+testenv.LogText(dir))
 
 		logs.Reset()
 		stats()

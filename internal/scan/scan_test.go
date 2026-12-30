@@ -14,6 +14,7 @@ import (
 	"github.com/go-git/go-git/v6"
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
+	"github.com/samarth-sangam/go-git-local-stats/internal/testenv"
 )
 
 func savedConfig(t *testing.T) config.Config {
@@ -141,7 +142,7 @@ func TestGetRepositoriesRecursively(t *testing.T) {
 }
 
 func TestCacheFolder(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 
 	root := t.TempDir()
 	repo := filepath.Join(root, "proj")
@@ -158,7 +159,7 @@ func TestCacheFolder(t *testing.T) {
 }
 
 func TestCacheFolderSavesAbsolutePath(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 
 	root := t.TempDir()
 	nested := filepath.Join(root, "nested")
@@ -177,22 +178,23 @@ func TestCacheFolderSavesAbsolutePath(t *testing.T) {
 }
 
 func TestRemoveFolder(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	file, err := config.GetDefaultFile()
 	assert.NoError(t, err)
-	assert.NoError(t, config.Save(file, config.Config{Repositories: []string{"/git/work/api", "/git/other"}}))
+	work, api, other := testenv.Abs(t, "/git/work"), testenv.Abs(t, "/git/work/api"), testenv.Abs(t, "/git/other")
+	assert.NoError(t, config.Save(file, config.Config{Repositories: []string{api, other}}))
 
-	assert.Error(t, RemoveFolder("/git/work", false, "", io.Discard))
+	assert.Error(t, RemoveFolder(work, false, "", io.Discard))
 
 	out := &bytes.Buffer{}
-	assert.NoError(t, RemoveFolder("/git/work", true, "", out))
+	assert.NoError(t, RemoveFolder(work, true, "", out))
 	assert.Contains(t, out.String(), "Successfully removed 1")
 
-	assert.SliceEqual(t, savedConfig(t).Repositories, []string{"/git/other"})
+	assert.SliceEqual(t, savedConfig(t).Repositories, []string{other})
 }
 
 func TestRemoveFolderRelativePath(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	t.Chdir(t.TempDir())
 	repo, err := filepath.Abs("proj")
 	assert.NoError(t, err)
@@ -207,19 +209,20 @@ func TestRemoveFolderRelativePath(t *testing.T) {
 }
 
 func TestSplitRepos(t *testing.T) {
-	saved := []string{"/git/work", "/git/work/api", "/git/workshop"}
+	work, api, workshop := testenv.Abs(t, "/git/work"), testenv.Abs(t, "/git/work/api"), testenv.Abs(t, "/git/workshop")
+	saved := []string{work, api, workshop}
 
-	kept, removed := splitRepos(saved, "/git/work", "/git/work", false)
-	assert.SliceEqual(t, kept, []string{"/git/work/api", "/git/workshop"})
-	assert.SliceEqual(t, removed, []string{"/git/work"})
+	kept, removed := splitRepos(saved, work, work, false)
+	assert.SliceEqual(t, kept, []string{api, workshop})
+	assert.SliceEqual(t, removed, []string{work})
 
-	kept, removed = splitRepos(saved, "/git/work", "/git/work", true)
-	assert.SliceEqual(t, kept, []string{"/git/workshop"})
-	assert.SliceEqual(t, removed, []string{"/git/work", "/git/work/api"})
+	kept, removed = splitRepos(saved, work, work, true)
+	assert.SliceEqual(t, kept, []string{workshop})
+	assert.SliceEqual(t, removed, []string{work, api})
 }
 
 func TestCacheFolderAndRemoveKeepExclude(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	file, err := config.GetDefaultFile()
 	assert.NoError(t, err)
 	assert.NoError(t, config.Save(file, config.Config{
@@ -245,7 +248,7 @@ func TestCacheFolderAndRemoveKeepExclude(t *testing.T) {
 }
 
 func TestCacheFolderMigratesLineFormat(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	file, err := config.GetDefaultFile()
 	assert.NoError(t, err)
 	assert.NoError(t, os.WriteFile(file, []byte("/git/old\n"), 0600))
@@ -267,7 +270,7 @@ func TestCacheFolderMigratesLineFormat(t *testing.T) {
 }
 
 func TestCacheFolderStopsOnInvalidConfig(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	file, err := config.GetDefaultFile()
 	assert.NoError(t, err)
 	invalid := `{"repositories": [`
@@ -284,7 +287,7 @@ func TestCacheFolderStopsOnInvalidConfig(t *testing.T) {
 }
 
 func TestCacheFolderUsesConfiguredExclude(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	file, err := config.GetDefaultFile()
 	assert.NoError(t, err)
 	assert.NoError(t, config.Save(file, config.Config{Exclude: []string{"build"}}))
@@ -322,7 +325,7 @@ func makeUnreadable(t *testing.T, path string) {
 }
 
 func TestCacheFolderSkipsUnreadableFolder(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	root := t.TempDir()
 	for _, repo := range []string{"a", "locked/hidden", "z"} {
 		assert.NoError(t, os.MkdirAll(filepath.Join(root, repo, ".git"), 0755))
@@ -338,12 +341,12 @@ func TestCacheFolderSkipsUnreadableFolder(t *testing.T) {
 		filepath.Join(root, "a"),
 		filepath.Join(root, "z"),
 	})
-	assert.Contains(t, logs.String(), "Skipping folder "+locked)
+	assert.Contains(t, logs.String(), "Skipping folder "+testenv.LogText(locked))
 	assert.Contains(t, out.String(), "Successfully added 2 (0 already saved)")
 }
 
 func TestCacheFolderUnreadableRoot(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	file, err := config.GetDefaultFile()
 	assert.NoError(t, err)
 	assert.NoError(t, config.Save(file, config.Config{Repositories: []string{"/git/old"}}))
@@ -358,7 +361,7 @@ func TestCacheFolderUnreadableRoot(t *testing.T) {
 }
 
 func TestCacheFolderReportsCounts(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	root := t.TempDir()
 
 	out := &bytes.Buffer{}
@@ -379,7 +382,7 @@ func TestCacheFolderReportsCounts(t *testing.T) {
 }
 
 func TestCacheFolderFollowsSymlinkedRoot(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	target := t.TempDir()
 	assert.NoError(t, os.MkdirAll(filepath.Join(target, "proj", ".git"), 0755))
 
@@ -410,7 +413,7 @@ func TestSymlinkedRootIsScannedEvenIfItsNameIsExcluded(t *testing.T) {
 }
 
 func TestCacheFolderUnreadableSymlinkedRoot(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	target := t.TempDir()
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(target, link); err != nil {
@@ -496,13 +499,13 @@ func TestBrokenGitFileIsSkipped(t *testing.T) {
 			got, err := GetRepositoriesRecursively(root, config.DefaultExclude(), io.Discard)
 			assert.NoError(t, err)
 			assert.SliceEqual(t, got, []string{filepath.Join(broken, "nested"), filepath.Join(root, "z")})
-			assert.Contains(t, logs.String(), "Skipping repository "+broken)
+			assert.Contains(t, logs.String(), "Skipping repository "+testenv.LogText(broken))
 		})
 	}
 }
 
 func TestCacheFolderAddsGitFileRepositoryDirectly(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	root := filepath.Join(t.TempDir(), "worktree")
 	store := filepath.Join(t.TempDir(), "store")
 	linkRepository(t, root, store, store)
@@ -576,11 +579,11 @@ func TestBrokenBareRepositoryIsSkipped(t *testing.T) {
 	got, err := GetRepositoriesRecursively(root, nil, io.Discard)
 	assert.NoError(t, err)
 	assert.SliceEqual(t, got, []string{filepath.Join(root, "z")})
-	assert.Contains(t, logs.String(), "Skipping repository "+broken)
+	assert.Contains(t, logs.String(), "Skipping repository "+testenv.LogText(broken))
 }
 
 func TestCacheFolderAddsBareRepositoryDirectly(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	root := filepath.Join(t.TempDir(), "bare.git")
 	initBare(t, root)
 
