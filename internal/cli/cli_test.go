@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,9 +16,12 @@ import (
 )
 
 func TestParseOptions(t *testing.T) {
-	opts, err := ParseOptions([]string{"-email", "  you@example.com  ", "-add", " /projects "}, &bytes.Buffer{})
+	opts, err := ParseOptions([]string{"-email", "  you@example.com  "}, &bytes.Buffer{})
 	assert.NoError(t, err)
 	assert.Equal(t, opts.Email, "you@example.com")
+
+	opts, err = ParseOptions([]string{"-add", " /projects "}, &bytes.Buffer{})
+	assert.NoError(t, err)
 	assert.Equal(t, opts.Folder, "/projects")
 }
 
@@ -31,7 +35,7 @@ func TestExpandHomePath(t *testing.T) {
 }
 
 func TestParseOptionsPrintsErrorsOnce(t *testing.T) {
-	for _, args := range [][]string{{"-bogus"}, {"-add", "a", "b"}} {
+	for _, args := range [][]string{{"-bogus"}, {"-add", "a", "b"}, {"-list", "-by-repo"}} {
 		errOut := &bytes.Buffer{}
 
 		_, err := ParseOptions(args, errOut)
@@ -102,7 +106,6 @@ func TestParseOptionsRemove(t *testing.T) {
 
 func TestParseOptionsRejectsMultipleActions(t *testing.T) {
 	const multiple = "use only one of -add, -remove, -remove-recursive, -add-email, -remove-email and -list\n"
-	const withEmail = "-email cannot be used with -add-email, -remove-email or -list\n"
 	for _, c := range []struct {
 		args []string
 		want string
@@ -111,8 +114,6 @@ func TestParseOptionsRejectsMultipleActions(t *testing.T) {
 		{[]string{"-add", "a", "-remove-recursive", "b"}, multiple},
 		{[]string{"-remove", "a", "-remove-recursive", "b"}, multiple},
 		{[]string{"-add-email", "a@example.com", "-remove-email", "b@example.com"}, multiple},
-		{[]string{"-email", "me@example.com", "-add-email", "a@example.com"}, withEmail},
-		{[]string{"-email", "me@example.com", "-remove-email", "b@example.com"}, withEmail},
 		{[]string{"-add", "a", "-add-email", "a@example.com"}, multiple},
 		{[]string{"-remove", "a", "-add-email", "a@example.com"}, multiple},
 		{[]string{"-remove-recursive", "a", "-remove-email", "b@example.com"}, multiple},
@@ -137,10 +138,6 @@ func TestParseOptionsEmailActions(t *testing.T) {
 	opts, err = ParseOptions([]string{"-remove-email", " Me@Example.com "}, &bytes.Buffer{})
 	assert.NoError(t, err)
 	assert.Equal(t, opts.RemoveEmail, "Me@Example.com", "trimmed, case kept")
-
-	opts, err = ParseOptions([]string{"-add-email", "me@example.com", "-back", "1"}, &bytes.Buffer{})
-	assert.NoError(t, err, "-back is not an action")
-	assert.Equal(t, opts.AddEmail, "me@example.com")
 }
 
 func TestParseOptionsBlankEmailActionIsNoAction(t *testing.T) {
@@ -157,37 +154,100 @@ func TestParseOptionsBlankEmailActionIsNoAction(t *testing.T) {
 	}
 }
 
-func TestOptionsValidateEmailActions(t *testing.T) {
-	const multiple = "use only one of -add, -remove, -remove-recursive, -add-email, -remove-email and -list"
-	const withEmail = "-email cannot be used with -add-email, -remove-email or -list"
+func TestParseOptionsRejectsReportFlagsWithActions(t *testing.T) {
+	actions := [][]string{
+		{"-add", "a"},
+		{"-remove", "a"},
+		{"-remove-recursive", "a"},
+		{"-add-email", "a@example.com"},
+		{"-remove-email", "a@example.com"},
+		{"-list"},
+	}
+	reportFlags := [][]string{
+		{"-email", "me@example.com"},
+		{"-email", "false"},
+		{"-back", "1"},
+		{"-back", "0"},
+		{"-days", "5"},
+		{"-days", "184"},
+		{"-all-branches"},
+		{"-json"},
+		{"-color", "never"},
+		{"-color", "auto"},
+		{"-no-cache"},
+		{"-by-weekday"},
+		{"-by-hour"},
+		{"-by-repo"},
+	}
 
+	for _, action := range actions {
+		_, err := ParseOptions(action, &bytes.Buffer{})
+		assert.NoError(t, err, "%v", action)
+
+		for _, report := range reportFlags {
+			want := fmt.Sprintf("%s cannot be used with %s\n", report[0], action[0])
+			for _, args := range [][]string{slices.Concat(action, report), slices.Concat(report, action)} {
+				t.Run(strings.Join(args, " "), func(t *testing.T) {
+					errOut := &bytes.Buffer{}
+					_, err := ParseOptions(args, errOut)
+					assert.Error(t, err)
+					assert.Equal(t, errOut.String(), want)
+				})
+			}
+		}
+	}
+}
+
+func TestParseOptionsNamesEveryIgnoredFlag(t *testing.T) {
 	for _, c := range []struct {
-		name string
-		opts Options
+		args []string
 		want string
 	}{
-		{"add-email alone", Options{AddEmail: "a@x.com"}, ""},
-		{"remove-email alone", Options{RemoveEmail: "a@x.com"}, ""},
-		{"email alone", Options{Email: "me@x.com"}, ""},
-		{"email with add", Options{Email: "me@x.com", Folder: "/git"}, ""},
-		{"add-email and remove-email", Options{AddEmail: "a@x.com", RemoveEmail: "b@x.com"}, multiple},
-		{"add-email and add", Options{AddEmail: "a@x.com", Folder: "/git"}, multiple},
-		{"email with add-email", Options{Email: "me@x.com", AddEmail: "a@x.com"}, withEmail},
-		{"email with remove-email", Options{Email: "me@x.com", RemoveEmail: "a@x.com"}, withEmail},
+		{[]string{"-list", "-by-repo", "-days", "5"}, "-by-repo and -days cannot be used with -list\n"},
+		{[]string{"-list", "-json", "-days", "5", "-by-hour"}, "-by-hour, -days and -json cannot be used with -list\n"},
+		{[]string{"-list", "-back", "1", "-days", "5"}, "-back and -days cannot be used with -list\n"},
+		{[]string{"-list", "-by-repo=false", "-json"}, "-json cannot be used with -list\n"},
+		{[]string{"-list", "-version", "-json"}, "-json cannot be used with -list\n"},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			c.opts.Color = color.Auto
-			c.opts.Days = stat.DefaultDays
-			err := c.opts.Validate()
-			if c.want == "" {
-				assert.NoError(t, err)
-				return
-			}
-			assert.Error(t, err)
-			if err != nil {
-				assert.Equal(t, err.Error(), c.want)
-			}
-		})
+		errOut := &bytes.Buffer{}
+		_, err := ParseOptions(c.args, errOut)
+		assert.Error(t, err, "%v", c.args)
+		assert.Equal(t, errOut.String(), c.want, "%v", c.args)
+	}
+}
+
+func TestParseOptionsAllowsHarmlessFlags(t *testing.T) {
+	for _, args := range [][]string{
+		{"-list", "-by-repo=false", "-by-hour=false", "-by-weekday=false"},
+		{"-list", "-json=false", "-all-branches=false", "-no-cache=false"},
+		{"-list", "-by-repo", "-by-repo=false"},
+		{"-list", "-email", ""},
+		{"-list", "-email", "   "},
+		{"-list", "-add", " ", "-remove-email", ""},
+		{"-list=false", "-by-repo"},
+		{"-add", "", "-by-repo"},
+		{"-remove", " ", "-days", "5"},
+		{"-remove-recursive", "", "-json"},
+		{"-version", "-list"},
+		{"-version", "-by-repo", "-days", "5"},
+		{"-back", "0", "-days", "5"},
+	} {
+		errOut := &bytes.Buffer{}
+		_, err := ParseOptions(args, errOut)
+		assert.NoError(t, err, "%v", args)
+		assert.Equal(t, errOut.String(), "", "%v", args)
+	}
+}
+
+func TestParseOptionsReportFlagsCombine(t *testing.T) {
+	common := []string{
+		"-email", "me@example.com", "-all-branches", "-json", "-color", "always",
+		"-no-cache", "-by-weekday", "-by-hour", "-by-repo",
+	}
+	for _, period := range [][]string{{"-days", "5"}, {"-back", "1"}} {
+		args := slices.Concat(common, period)
+		_, err := ParseOptions(args, &bytes.Buffer{})
+		assert.NoError(t, err, "%v", args)
 	}
 }
 
@@ -208,7 +268,7 @@ func TestParseOptionsDays(t *testing.T) {
 		{[]string{"-days", "1"}, 1},
 		{[]string{"-days", "30"}, 30},
 		{[]string{"-days", "366"}, stat.MaxDays},
-		{[]string{"-days", "184", "-back", "1"}, stat.DefaultDays},
+		{[]string{"-days", "184"}, stat.DefaultDays},
 	} {
 		opts, err := ParseOptions(c.args, &bytes.Buffer{})
 		assert.NoError(t, err, "%v", c.args)
@@ -228,6 +288,7 @@ func TestParseOptionsRejectsInvalidDays(t *testing.T) {
 		{[]string{"-days", "0"}, outOfRange},
 		{[]string{"-days", "367"}, outOfRange},
 		{[]string{"-days", "30", "-back", "1"}, withBack},
+		{[]string{"-back", "1", "-days", "184"}, withBack},
 	} {
 		errOut := &bytes.Buffer{}
 		_, err := ParseOptions(c.args, errOut)
@@ -264,7 +325,6 @@ func TestParseOptionsList(t *testing.T) {
 		{"-list", "-remove-recursive", "a"},
 		{"-list", "-add-email", "a@example.com"},
 		{"-list", "-remove-email", "a@example.com"},
-		{"-list", "-email", "a@example.com"},
 	} {
 		errOut := &bytes.Buffer{}
 		_, err := ParseOptions(args, errOut)
@@ -294,20 +354,6 @@ func TestParseOptionsJSON(t *testing.T) {
 	opts, err := ParseOptions([]string{"-json", "-by-repo", "-all-branches", "-days", "30", "-email", "a@example.com"}, &bytes.Buffer{})
 	assert.NoError(t, err)
 	assert.True(t, opts.JSON)
-
-	for _, args := range [][]string{
-		{"-json", "-list"},
-		{"-json", "-add", "a"},
-		{"-json", "-remove", "a"},
-		{"-json", "-remove-recursive", "a"},
-		{"-json", "-add-email", "a@example.com"},
-		{"-json", "-remove-email", "a@example.com"},
-	} {
-		errOut := &bytes.Buffer{}
-		_, err := ParseOptions(args, errOut)
-		assert.Error(t, err, "%v", args)
-		assert.Contains(t, errOut.String(), "-json cannot be used with", "%v", args)
-	}
 }
 
 func TestParseOptionsColor(t *testing.T) {

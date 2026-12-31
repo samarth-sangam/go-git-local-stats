@@ -50,6 +50,38 @@ func TestRunVersion(t *testing.T) {
 	assert.Equal(t, errOut.String(), "")
 }
 
+func TestRunVersionWinsOverValidFlags(t *testing.T) {
+	for _, args := range [][]string{
+		{"-version", "-list"},
+		{"-by-repo", "-days", "5", "-version"},
+	} {
+		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+		assert.Equal(t, run(args, out, errOut), 0, "%v", args)
+		assert.True(t, strings.HasPrefix(out.String(), "go-git-local-stats "), "%v", args)
+		assert.Equal(t, errOut.String(), "", "%v", args)
+	}
+}
+
+func TestRunRejectsIgnoredFlags(t *testing.T) {
+	configFile := isolate(t, globalEmailConfig)
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-list", "-by-repo", "-days", "5"}, "-by-repo and -days cannot be used with -list\n"},
+		{[]string{"-add-email", "a@x.com", "-no-cache"}, "-no-cache cannot be used with -add-email\n"},
+	} {
+		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+		assert.Equal(t, run(c.args, out, errOut), 1, "%v", c.args)
+		assert.Equal(t, out.String(), "", "%v", c.args)
+		assert.Equal(t, errOut.String(), c.want, "%v", c.args)
+	}
+
+	_, err := os.Stat(configFile)
+	assert.ErrorIs(t, err, os.ErrNotExist, "nothing was saved")
+}
+
 func TestRunReportsUnexpectedArguments(t *testing.T) {
 	out := &bytes.Buffer{}
 	errOut := &bytes.Buffer{}
@@ -151,7 +183,7 @@ func TestRunAddEmailErrors(t *testing.T) {
 		want string
 	}{
 		{[]string{"-add-email", "not-an-email"}, "is not an email address"},
-		{[]string{"-email", "me@x.com", "-add-email", "a@x.com"}, "-email cannot be used with -add-email, -remove-email or -list"},
+		{[]string{"-email", "me@x.com", "-add-email", "a@x.com"}, "-email cannot be used with -add-email"},
 	} {
 		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
 			isolate(t, "")
