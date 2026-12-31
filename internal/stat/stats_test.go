@@ -746,6 +746,22 @@ func TestSymlinkedRepositoryIsCounted(t *testing.T) {
 	assert.Equal(t, len(got), 1, "commits")
 }
 
+func addWorktree(t *testing.T, dir, branch string) string {
+	t.Helper()
+	worktree := t.TempDir()
+	admin := filepath.Join(dir, ".git", "worktrees", branch)
+	assert.NoError(t, os.MkdirAll(admin, 0755))
+	for path, content := range map[string]string{
+		filepath.Join(admin, "HEAD"):      "ref: refs/heads/" + branch + "\n",
+		filepath.Join(admin, "commondir"): "../..\n",
+		filepath.Join(admin, "gitdir"):    filepath.Join(worktree, ".git") + "\n",
+		filepath.Join(worktree, ".git"):   "gitdir: " + admin + "\n",
+	} {
+		assert.NoError(t, os.WriteFile(path, []byte(content), 0600))
+	}
+	return worktree
+}
+
 func TestWorktreeBranchIsCounted(t *testing.T) {
 	dir, repo := initRepo(t)
 	base := commitWithParents(t, repo, "base")
@@ -754,17 +770,7 @@ func TestWorktreeBranchIsCounted(t *testing.T) {
 	setRef(t, repo, branch, base)
 	setRef(t, repo, "refs/heads/feature", feature)
 
-	worktree := t.TempDir()
-	admin := filepath.Join(dir, ".git", "worktrees", "feature")
-	assert.NoError(t, os.MkdirAll(admin, 0755))
-	for path, content := range map[string]string{
-		filepath.Join(admin, "HEAD"):      "ref: refs/heads/feature\n",
-		filepath.Join(admin, "commondir"): "../..\n",
-		filepath.Join(admin, "gitdir"):    filepath.Join(worktree, ".git") + "\n",
-		filepath.Join(worktree, ".git"):   "gitdir: " + admin + "\n",
-	} {
-		assert.NoError(t, os.WriteFile(path, []byte(content), 0600))
-	}
+	worktree := addWorktree(t, dir, "feature")
 
 	emails := map[string]struct{}{"me@example.com": {}}
 	main, err := populateCommits(emails, dir, currentWindow, false, memoryCache(t))
