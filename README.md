@@ -149,6 +149,16 @@ git config --global user.email
 git config --global user.email you@example.com
 ```
 
+The options in this section, along with `-json`, `-color` and `-no-cache`, only
+affect the report. They can be combined with each other, except `-days` with
+`-back`, but passing one with `-add`, `-remove`, `-remove-recursive`,
+`-add-email`, `-remove-email` or `-list` is an error:
+
+```text
+$ go-git-local-stats -list -by-repo -days 5
+-by-repo and -days cannot be used with -list
+```
+
 To report on a different author, pass `-email`:
 
 ```sh

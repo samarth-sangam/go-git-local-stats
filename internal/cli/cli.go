@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/samarth-sangam/go-git-local-stats/internal/color"
@@ -32,6 +33,8 @@ type Options struct {
 	ByRepo          bool
 }
 
+var actionFlags = []string{"add", "remove", "remove-recursive", "add-email", "remove-email", "list"}
+
 func (o Options) Validate() error {
 	if o.Back < 0 || o.Back > 20 {
 		return fmt.Errorf("invalid -back value: must be between 0 and 20 (inclusive)")
@@ -41,40 +44,60 @@ func (o Options) Validate() error {
 		return fmt.Errorf("invalid -days value: must be between 1 and 366 (inclusive)")
 	}
 
-	if o.Back > 0 && o.Days != stat.DefaultDays {
-		return fmt.Errorf("-days cannot be used with -back")
-	}
-
 	switch o.Color {
 	case color.Auto, color.Always, color.Never:
 	default:
 		return fmt.Errorf("invalid -color value %q: must be auto, always or never", o.Color)
 	}
 
-	actions := 0
-	for _, action := range []string{o.Folder, o.Remove, o.RemoveRecursive, o.AddEmail, o.RemoveEmail} {
-		if action != "" {
-			actions++
+	return nil
+}
+
+func passedFlags(flags *flag.FlagSet) []string {
+	var passed []string
+	flags.Visit(func(f *flag.Flag) {
+		if getter, ok := f.Value.(flag.Getter); ok {
+			if value := getter.Get(); value == false || value == "" {
+				return
+			}
+		}
+		passed = append(passed, f.Name)
+	})
+	return passed
+}
+
+func checkCombinations(passed []string, back int) error {
+	var actions, reportOnly []string
+	for _, name := range passed {
+		switch {
+		case slices.Contains(actionFlags, name):
+			actions = append(actions, name)
+		case name != "version":
+			reportOnly = append(reportOnly, name)
 		}
 	}
 
-	if o.List {
-		actions++
+	if len(actions) > 1 {
+		return fmt.Errorf("use only one of %s", joinFlags(actionFlags))
 	}
 
-	if actions > 1 {
-		return fmt.Errorf("use only one of -add, -remove, -remove-recursive, -add-email, -remove-email and -list")
+	if len(actions) == 1 && len(reportOnly) > 0 {
+		return fmt.Errorf("%s cannot be used with -%s", joinFlags(reportOnly), actions[0])
 	}
 
-	if o.JSON && actions > 0 {
-		return fmt.Errorf("-json cannot be used with -add, -remove, -remove-recursive, -add-email, -remove-email or -list")
-	}
-
-	if o.Email != "" && (o.RemoveEmail != "" || o.AddEmail != "" || o.List) {
-		return fmt.Errorf("-email cannot be used with -add-email, -remove-email or -list")
+	if back > 0 && slices.Contains(passed, "days") {
+		return fmt.Errorf("-days cannot be used with -back")
 	}
 
 	return nil
+}
+
+func joinFlags(names []string) string {
+	last := len(names) - 1
+	if last == 0 {
+		return "-" + names[0]
+	}
+	return "-" + strings.Join(names[:last], ", -") + " and -" + names[last]
 }
 
 func expandHomePath(path string) (string, error) {
@@ -150,7 +173,11 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	opts.AddEmail = strings.TrimSpace(opts.AddEmail)
 	opts.RemoveEmail = strings.TrimSpace(opts.RemoveEmail)
 
-	if err := opts.Validate(); err != nil {
+	err := opts.Validate()
+	if err == nil {
+		err = checkCombinations(passedFlags(flags), opts.Back)
+	}
+	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return Options{}, err
 	}
