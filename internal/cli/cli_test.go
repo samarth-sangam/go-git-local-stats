@@ -172,6 +172,7 @@ func TestParseOptionsRejectsReportFlagsWithActions(t *testing.T) {
 		{"-days", "184"},
 		{"-all-branches"},
 		{"-json"},
+		{"-svg"},
 		{"-color", "never"},
 		{"-color", "auto"},
 		{"-no-cache"},
@@ -406,5 +407,46 @@ func TestParseOptionsByHour(t *testing.T) {
 		opts, err := ParseOptions(c.args, &bytes.Buffer{})
 		assert.NoError(t, err, "%v", c.args)
 		assert.Equal(t, opts.ByHour, c.want, "%v", c.args)
+	}
+}
+
+func TestParseOptionsSVG(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want bool
+	}{
+		{nil, false},
+		{[]string{"-svg"}, true},
+		{[]string{"-svg", "-days", "30", "-email", "me@example.com", "-all-branches", "-no-cache"}, true},
+		{[]string{"-svg", "-back", "1"}, true},
+		{[]string{"-svg", "-json=false", "-by-repo=false", "-by-weekday=false", "-by-hour=false"}, true},
+		{[]string{"-svg=false", "-json", "-by-repo", "-color", "always"}, false},
+	} {
+		errOut := &bytes.Buffer{}
+		opts, err := ParseOptions(c.args, errOut)
+		assert.NoError(t, err, "%v", c.args)
+		assert.Equal(t, opts.SVG, c.want, "%v", c.args)
+		assert.Equal(t, errOut.String(), "", "%v", c.args)
+	}
+}
+
+func TestParseOptionsSVGRejectsIgnoredFlags(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-svg", "-json"}, "-json cannot be used with -svg\n"},
+		{[]string{"-by-repo", "-svg"}, "-by-repo cannot be used with -svg\n"},
+		{[]string{"-svg", "-by-weekday"}, "-by-weekday cannot be used with -svg\n"},
+		{[]string{"-svg", "-by-hour"}, "-by-hour cannot be used with -svg\n"},
+		{[]string{"-svg", "-color", "always"}, "-color cannot be used with -svg\n"},
+		{[]string{"-svg", "-color", "auto"}, "-color cannot be used with -svg\n"},
+		{[]string{"-svg", "-json", "-days", "5", "-by-repo"}, "-by-repo and -json cannot be used with -svg\n"},
+		{[]string{"-svg", "-days", "5", "-back", "1"}, "-days cannot be used with -back\n"},
+	} {
+		errOut := &bytes.Buffer{}
+		_, err := ParseOptions(c.args, errOut)
+		assert.Error(t, err, "%v", c.args)
+		assert.Equal(t, errOut.String(), c.want, "%v", c.args)
 	}
 }

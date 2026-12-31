@@ -28,6 +28,7 @@ commits by day. Repositories are added once and stored for later use.
 - Optionally breaks the total down by hour of the day
 - Optionally breaks the total down by repository
 - Optionally prints the stats as JSON for scripts
+- Optionally prints the heatmap as an SVG image, for example for a README
 - Prints plain text when piped or redirected, and respects `NO_COLOR`
 - Fits the heatmap to the width of your terminal
 - Caches commits so large repositories load quickly after the first run
@@ -149,10 +150,11 @@ git config --global user.email
 git config --global user.email you@example.com
 ```
 
-The options in this section, along with `-json`, `-color` and `-no-cache`, only
-affect the report. They can be combined with each other, except `-days` with
-`-back`, but passing one with `-add`, `-remove`, `-remove-recursive`,
-`-add-email`, `-remove-email` or `-list` is an error:
+The options in this section, along with `-json`, `-svg`, `-color` and
+`-no-cache`, only affect the report. They can be combined with each other, except
+`-days` with `-back` and [some options with `-svg`](#svg-image), but passing one
+with `-add`, `-remove`, `-remove-recursive`, `-add-email`, `-remove-email` or
+`-list` is an error:
 
 ```text
 $ go-git-local-stats -list -by-repo -days 5
@@ -324,6 +326,42 @@ go run . -json | jq -r '.daily[] | [.date, .commits] | @csv'
 `-by-weekday` and `-by-hour`.
 Repositories that cannot be read are reported on stderr and left out of the
 counts, and the exit code is still 0.
+
+## SVG image
+
+To save the heatmap as an image, for example for a README, pass `-svg`:
+
+```sh
+go run . -svg > heatmap.svg
+```
+
+Then show it in Markdown:
+
+```md
+![Commit heatmap](heatmap.svg)
+```
+
+This example uses made-up commits and the default colors:
+
+![Example commit heatmap covering six months](docs/heatmap.svg)
+
+The image has a cell for each day, month and weekday labels, and a line with the
+total and the dates covered. It is readable on light and dark pages, and uses
+your [heatmap colors](#heatmap-settings) even though the output is redirected.
+Colors 0 to 15, including the named ones, depend on the theme in a terminal, so
+the image uses fixed versions of them. Today is not highlighted, because a saved
+image does not change; run the command again to update it.
+
+Pointing at a day shows its date and number of commits, but only if the image is
+opened on its own. Browsers do not show this for an image inside a page, such as
+a README on GitHub.
+
+The image contains no emails, repository names or paths. It does contain the
+number of commits on each day, so check that you are happy to share that.
+
+`-svg` works with `-days`, `-back`, `-email`, `-all-branches` and `-no-cache`.
+Every week is drawn, whatever the width of your terminal. Passing `-json`,
+`-by-repo`, `-by-weekday`, `-by-hour` or `-color` with it is an error.
 
 ## Author emails
 
