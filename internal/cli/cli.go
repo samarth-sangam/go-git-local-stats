@@ -26,6 +26,7 @@ type Options struct {
 	AllBranches     bool
 	List            bool
 	JSON            bool
+	SVG             bool
 	Color           string
 	NoCache         bool
 	ByWeekday       bool
@@ -33,7 +34,10 @@ type Options struct {
 	ByRepo          bool
 }
 
-var actionFlags = []string{"add", "remove", "remove-recursive", "add-email", "remove-email", "list"}
+var (
+	actionFlags = []string{"add", "remove", "remove-recursive", "add-email", "remove-email", "list"}
+	notWithSVG  = []string{"json", "by-repo", "by-weekday", "by-hour", "color"}
+)
 
 func (o Options) Validate() error {
 	if o.Back < 0 || o.Back > 20 {
@@ -85,6 +89,18 @@ func checkCombinations(passed []string, back int) error {
 		return fmt.Errorf("%s cannot be used with -%s", joinFlags(reportOnly), actions[0])
 	}
 
+	if slices.Contains(passed, "svg") {
+		var ignored []string
+		for _, name := range passed {
+			if slices.Contains(notWithSVG, name) {
+				ignored = append(ignored, name)
+			}
+		}
+		if len(ignored) > 0 {
+			return fmt.Errorf("%s cannot be used with -svg", joinFlags(ignored))
+		}
+	}
+
 	if back > 0 && slices.Contains(passed, "days") {
 		return fmt.Errorf("-days cannot be used with -back")
 	}
@@ -132,6 +148,7 @@ func ParseOptions(args []string, errOut io.Writer) (Options, error) {
 	flags.BoolVar(&opts.AllBranches, "all-branches", false, "count commits on all local and remote-tracking branches, not just the checked-out one")
 	flags.BoolVar(&opts.List, "list", false, "list the saved repositories and the author emails counted by default")
 	flags.BoolVar(&opts.JSON, "json", false, "print the stats as JSON instead of a heatmap")
+	flags.BoolVar(&opts.SVG, "svg", false, "print the heatmap as an SVG image, for example to save for a README")
 	flags.StringVar(&opts.Color, "color", color.Auto, "color `mode`: auto, always or never (auto colors only a terminal and respects NO_COLOR)")
 	flags.BoolVar(&opts.NoCache, "no-cache", false, "read every commit from Git, without reading or writing the commit cache")
 	flags.BoolVar(&opts.ByWeekday, "by-weekday", false, "also show the number of commits on each day of the week")

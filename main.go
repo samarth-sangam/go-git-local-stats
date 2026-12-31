@@ -143,12 +143,13 @@ func run(args []string, out, errOut io.Writer) int {
 		AllBranches: opts.AllBranches,
 		ByRepo:      opts.ByRepo,
 		JSON:        opts.JSON,
+		SVG:         opts.SVG,
 		Width:       terminal.Width(out),
 		ByWeekday:   opts.ByWeekday,
 		ByHour:      opts.ByHour,
 	}
 
-	if color.Enabled(opts.Color, out) {
+	if opts.SVG || color.Enabled(opts.Color, out) {
 		statOpts.Palette, err = cfg.Heatmap.Palette()
 		if err != nil {
 			fmt.Fprintf(errOut, "go-git-local-stats: %v\n", err)

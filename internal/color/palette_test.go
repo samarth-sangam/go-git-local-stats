@@ -43,7 +43,7 @@ func TestCustomLevels(t *testing.T) {
 	})
 }
 
-func TestCellEscape(t *testing.T) {
+func TestParseColorEscape(t *testing.T) {
 	for name, want := range map[string]string{
 		"black":    "\033[1;37;40m",
 		"red":      "\033[1;37;41m",
@@ -65,7 +65,7 @@ func TestCellEscape(t *testing.T) {
 		"232":      "\033[1;37;48;5;232m",
 		"255":      "\033[1;30;48;5;255m",
 	} {
-		got, err := cellEscape(name)
+		got, _, err := parseColor(name)
 		assert.NoError(t, err, "%q", name)
 		assert.Equal(t, got, want, "%q", name)
 	}
@@ -94,5 +94,46 @@ func TestNewPaletteErrors(t *testing.T) {
 			assert.Error(t, err)
 			assert.Contains(t, err.Error(), c.want)
 		})
+	}
+}
+
+func TestHexColor(t *testing.T) {
+	for name, want := range map[string]string{
+		"black":   "#000000",
+		"red":     "#c23621",
+		"green":   "#25bc24",
+		"yellow":  "#adad27",
+		"blue":    "#492ee1",
+		"magenta": "#d338d3",
+		"cyan":    "#33bbc8",
+		" White ": "#cbcccd",
+		"0":       "#000000",
+		"7":       "#cbcccd",
+		"8":       "#818383",
+		"15":      "#e9ebeb",
+		"16":      "#000000",
+		"22":      "#005f00",
+		"208":     "#ff8700",
+		"231":     "#ffffff",
+		"232":     "#080808",
+		"255":     "#eeeeee",
+	} {
+		_, n, err := parseColor(name)
+		assert.NoError(t, err, "%q", name)
+		assert.Equal(t, hexColor(n), want, "%q", name)
+	}
+}
+
+func TestPaletteHex(t *testing.T) {
+	p, err := NewPalette(nil, "")
+	assert.NoError(t, err)
+	for val, want := range map[int]string{0: "", 1: "#cbcccd", 4: "#cbcccd", 5: "#adad27", 9: "#adad27", 10: "#25bc24", 100: "#25bc24"} {
+		assert.Equal(t, p.Hex(val), want, "val %d", val)
+	}
+
+	p, err = NewPalette([]Level{{1, "22"}, {3, "red"}}, "")
+	assert.NoError(t, err)
+	for val, want := range map[int]string{0: "", 1: "#005f00", 2: "#005f00", 3: "#c23621"} {
+		assert.Equal(t, p.Hex(val), want, "custom, val %d", val)
 	}
 }

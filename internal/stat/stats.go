@@ -36,6 +36,7 @@ type Options struct {
 	Back, Days  int
 	AllBranches bool
 	JSON        bool
+	SVG         bool // needs a Palette
 	Palette     *color.Palette
 	Width       int
 	CacheDir    string
@@ -341,24 +342,30 @@ func buildCols(commits map[int]int) map[int]column {
 	return cols
 }
 
-func printMonths(out io.Writer, w window) {
+func monthLabels(w window) []string {
+	var labels []string
 	week := getBeginningOfDay(w.end).AddDate(0, 0, -w.oldestDay())
 	month := week.Month()
-	fmt.Fprint(out, "     ")
 	for {
+		label := ""
 		if week.Month() != month {
-			fmt.Fprintf(out, "%-4s", week.Month().String()[:3])
 			month = week.Month()
-		} else {
-			fmt.Fprint(out, "    ")
+			label = month.String()[:3]
 		}
+		labels = append(labels, label)
 
 		week = week.AddDate(0, 0, 7)
 		if week.After(w.end) {
-			break
+			return labels
 		}
 	}
+}
 
+func printMonths(out io.Writer, w window) {
+	fmt.Fprint(out, "     ")
+	for _, label := range monthLabels(w) {
+		fmt.Fprintf(out, "%-4s", label)
+	}
 	fmt.Fprintln(out, "")
 }
 
@@ -440,6 +447,10 @@ func Stats(emails []string, repos []string, now time.Time, opts Options, out io.
 	total := getCommitsFromRepositoriesBy(emails, repos, w, opts.AllBranches, opts.CacheDir)
 	commits := total.daily
 	s := summarize(commits, w)
+	if opts.SVG {
+		return printSVG(out, commits, s, w, opts.Palette)
+	}
+
 	r := rankRepos(repos, total.repos)
 	if opts.JSON {
 		rep := newReport(commits, s, w)

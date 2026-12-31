@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/xml"
 	"io"
 	"log/slog"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/samarth-sangam/go-git-local-stats/internal/assert"
+	"github.com/samarth-sangam/go-git-local-stats/internal/color"
 	"github.com/samarth-sangam/go-git-local-stats/internal/commitcache"
 	"github.com/samarth-sangam/go-git-local-stats/internal/config"
 	"github.com/samarth-sangam/go-git-local-stats/internal/gitconfig"
@@ -485,4 +487,51 @@ func TestRunByTime(t *testing.T) {
 		assert.Equal(t, strings.Contains(out.String(), "\nCommits by weekday:\n"), c.weekdays, "%v", c.args)
 		assert.Equal(t, strings.Contains(out.String(), "\nCommits by hour:\n"), c.hours, "%v", c.args)
 	}
+}
+
+func TestRunSVG(t *testing.T) {
+	configFile := isolate(t, globalEmailConfig)
+
+	previous := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	logs := &bytes.Buffer{}
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+
+	dir := t.TempDir()
+	repo, err := git.PlainInit(dir, false)
+	assert.NoError(t, err)
+	wt, err := repo.Worktree()
+	assert.NoError(t, err)
+	sig := &object.Signature{Name: "me", Email: "global@example.com", When: time.Now()}
+	_, err = wt.Commit("one", &git.CommitOptions{Author: sig, Committer: sig, AllowEmptyCommits: true})
+	assert.NoError(t, err)
+
+	missing := filepath.Join(t.TempDir(), "gone")
+	assert.NoError(t, config.Save(configFile, config.Config{
+		Repositories: []string{missing, dir},
+		Heatmap:      config.Heatmap{Levels: []color.Level{{From: 1, Color: "208"}}, Today: "22"},
+	}))
+
+	// A real file, as with "-svg > heatmap.svg", and NO_COLOR must not matter.
+	t.Setenv("NO_COLOR", "1")
+	path := filepath.Join(t.TempDir(), "heatmap.svg")
+	file, err := os.Create(path)
+	assert.NoError(t, err)
+	errOut := &bytes.Buffer{}
+	code := run([]string{"-svg"}, file, errOut)
+	assert.NoError(t, file.Close())
+	assert.Equal(t, code, 0)
+	assert.Equal(t, errOut.String(), "")
+	assert.Contains(t, logs.String(), testenv.LogText(missing))
+
+	image, err := os.ReadFile(path)
+	assert.NoError(t, err)
+	var root struct{ XMLName xml.Name }
+	assert.NoError(t, xml.Unmarshal(image, &root), "stdout must be only the image")
+	assert.Equal(t, root.XMLName.Local, "svg")
+
+	got := string(image)
+	assert.Contains(t, got, `fill="#ff8700"`, "the configured color")
+	assert.True(t, !strings.Contains(got, "#005f00"), "today is not highlighted")
+	assert.True(t, !strings.Contains(got, "\033"), "no escape sequences")
 }
