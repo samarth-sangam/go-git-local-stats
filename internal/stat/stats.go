@@ -181,6 +181,15 @@ func loadCommit(repo *git.Repository, cache *commitcache.Cache, hash plumbing.Ha
 }
 
 func walk(repo *git.Repository, cache *commitcache.Cache, tips []plumbing.Hash, visit func(plumbing.Hash, commitcache.Commit)) error {
+	shallow, err := repo.Storer.Shallow()
+	if err != nil {
+		return fmt.Errorf("read shallow commits: %w", err)
+	}
+	boundary := make(map[plumbing.Hash]struct{}, len(shallow))
+	for _, hash := range shallow {
+		boundary[hash] = struct{}{}
+	}
+
 	var firstErr error
 	seen := make(map[plumbing.Hash]struct{})
 	stack := slices.Clone(tips)
@@ -203,6 +212,11 @@ func walk(repo *git.Repository, cache *commitcache.Cache, tips []plumbing.Hash, 
 		}
 
 		visit(hash, commit)
+
+		// The cache keeps the real parents, so a later unshallow is noticed.
+		if _, ok := boundary[hash]; ok {
+			continue
+		}
 		stack = append(stack, commit.Parents...)
 	}
 
